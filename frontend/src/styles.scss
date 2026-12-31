@@ -2403,6 +2403,7 @@ button {
 .spec-id { max-width: 96px; }
 .spec-score { max-width: 96px; }
 .spec-checks { display: flex; flex-wrap: wrap; gap: 12px; }
+.spec-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }
 .spec-check {
   display: inline-flex;
   align-items: center;
@@ -8285,6 +8286,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 }
 
 .exam-blanks { display: grid; gap: 8px; margin-top: 10px; }
+.exam-blank-nav { display: flex; justify-content: flex-end; gap: 8px; }
 
 .exam-blank {
   display: flex;
@@ -8316,6 +8318,80 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   @include label;
   color: var(--text-tertiary);
 }
+
+.exam-writing-hint {
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-radius: 4px;
+  background: var(--primary-bg);
+  color: var(--primary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.exam-writing-warning {
+  margin-top: 6px;
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.exam-writing-limits {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 4px;
+  background: var(--primary-bg);
+  color: var(--primary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.exam-input-hint,
+.le-input-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+
+.le-blanks .le-input-hint { grid-column: 1 / -1; }
+
+/* 作文格纸：单元格尺寸由组件按容器宽度写入 --grid-cell，全角 1 格、ASCII 半格。 */
+.grid-paper { margin-top: 10px; min-width: 0; }
+.le-subjective .grid-paper { margin-top: 0; }
+.grid-paper-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.grid-paper-title { color: var(--text-secondary); font-size: 12px; }
+.grid-paper-meta { flex: 1 1 auto; color: var(--text-tertiary); font-size: 12px; }
+
+.grid-paper-input {
+  display: block;
+  box-sizing: content-box;
+  width: calc(var(--grid-cols, 20) * var(--grid-cell, 16px));
+  max-width: 100%;
+  height: calc(var(--grid-rows, 12) * var(--grid-cell, 16px));
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background-color: var(--bg-container);
+  background-image:
+    linear-gradient(to right, var(--border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+  background-size: var(--grid-cell, 16px) var(--grid-cell, 16px);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--grid-cell, 16px);
+  line-height: var(--grid-cell, 16px);
+  letter-spacing: 0;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  resize: none;
+  outline: none;
+}
+
+.grid-paper-input:focus { box-shadow: 0 0 0 1px var(--primary); }
+.grid-paper-input::placeholder { color: var(--text-tertiary); }
+.grid-paper-plain { margin-top: 0; }
 
 .exam-match {
   margin-top: 10px;

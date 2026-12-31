@@ -13,7 +13,15 @@ import {
 import type { Question } from '../../types'
 import { askConfirm, askText, toast, TYPE_LABEL } from '../../features/editor/paper-store'
 import { PRESET_LABEL } from '../../features/exam/session'
-import { referenceAnswerFallback } from '../../shared/domain/spec'
+import { referenceAnswerFallback, isLongTextKind } from '../../shared/domain/spec'
+import {
+  acceptsLongTextEdit, longTextBasis, longTextHint, longTextLimitsText, longTextRulesFor, longTextStatus,
+  longTextUnit, longTextWarning,
+} from '../../shared/domain/longText'
+import {
+  englishBlankPlaceholder, englishInputAttrs, englishJudgeHint, englishWritingPlaceholder, isEnglishQuestion,
+} from '../../shared/domain/englishInput'
+import GridPaperTextarea from '../exam/GridPaperTextarea'
 import { renderInline, renderMaterial, renderStem } from '../../shared/render/markdown'
 import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml, questionLabel, hasChoiceOptions } from '../../shared/render/qview'
 import { api } from '../../shared/api/api'
@@ -24,6 +32,8 @@ import {
 import { formatDuration } from '../../features/learning/learning-model'
 import {privatePractice,privatePageCount,privatePageSession,refreshPrivatePageSession} from '../../features/learning/private-answer-session'
 import PrivatePageUploader from './PrivatePageUploader'
+import ExamCalculator from './ExamCalculator'
+import { defaultMaterialMode } from '../../shared/domain/paperTools'
 import { createQuestionMotion } from '../../features/learning/question-motion'
 import { theme, toggleTheme } from '../../shared/ui/theme'
 import {paceRuntime,restorePace,paceBlocksAnswers,transitionPace,checkpointPace,tickPace,takeoverPace,releasePace,readConfirmedPaceDraft} from '../../features/learning/pace-learning'
@@ -65,9 +75,24 @@ export default defineComponent({
     const dockFilter = ref<'all' | 'answered' | 'unanswered' | 'marked' | 'pending'>('all')
     const dockGrid = ref<HTMLElement | null>(null)
     const selectedLeft = ref<Record<number, string>>({})
+    const blankFocus = ref<Record<number, number>>({})
+    const blankRefs = new Map<number, (HTMLInputElement | null)[]>()
+    const setBlankRef = (q: Question, i: number, el: HTMLInputElement | null) => {
+      const list = blankRefs.get(q._uid) ?? []
+      list[i] = el
+      blankRefs.set(q._uid, list)
+    }
+    const focusBlank = (q: Question, i: number) => {
+      const target = blankRefs.get(q._uid)?.[i]
+      if (!target) return
+      blankFocus.value = { ...blankFocus.value, [q._uid]: i }
+      target.focus()
+    }
     const marked = ref<number[]>([])
     const materialMode = ref<'split' | 'stack'>('split')
     const materialWidth = ref(42)
+    const scratchOpenUid = ref<number | null>(null)
+    const calcOpen = ref(false)
     const saveState = ref<'saved' | 'saving' | 'error' | 'offline'>('saved')
     const lastSavedAt = ref(0)
     const column = ref<HTMLElement | null>(null)
@@ -484,7 +509,7 @@ export default defineComponent({
     }
 
     onMounted(async () => {
-      const extras = loadSessionExtras(exam.sessionId)
+      const extras = loadSessionExtras(exam.sessionId, defaultMaterialMode(exam.paperTools))
       marked.value = extras.marked.filter((uid) => exam.questions.some((q) => q._uid === uid))
       materialMode.value = extras.materialMode
       materialWidth.value = extras.materialWidth
@@ -545,6 +570,87 @@ export default defineComponent({
       ? key === 'A' ? '✓' : key === 'B' ? '✗' : key
       : key
 
+    const longTextBlock = (
+      q: Question,
+      current: string,
+      setValue: (value: string) => void,
+      locked: boolean,
+      opts: {
+        ariaLabel?: string
+        labelBase?: string
+        placeholder?: string
+        minRows?: number
+        withPrivateUpload?: boolean
+        className?: string
+      } = {},
+    ) => {
+      const rules = longTextRulesFor(q, exam.paperTextConfig)
+      const status = longTextStatus(rules, current)
+      const limits = longTextLimitsText(rules)
+      const hint = longTextHint(rules)
+      const warning = longTextWarning(rules, status)
+      const english = isEnglishQuestion(q, exam.paperProfile)
+      const unit = longTextUnit(rules)
+      const attrs = englishInputAttrs(english)
+      const placeholder = english
+        ? englishWritingPlaceholder()
+        : opts.placeholder ?? (rules.mathTask
+          ? '请填写解答或证明步骤，交卷后待人工评分。'
+          : `请填写${questionLabel(q, TYPE_LABEL[q.type])}答案，交卷后待人工评分。`)
+      const ariaLabel = opts.ariaLabel
+        ?? `${opts.labelBase ?? questionLabel(q, TYPE_LABEL[q.type])}答案 ${limits || hint}`.trim()
+      const commit = (candidate: string, el?: HTMLTextAreaElement | null) => {
+        if (!locked && !acceptsLongTextEdit(current, candidate, rules)) {
+          toast(`已达字数上限 ${rules.maxChars} ${unit}，本次输入未写入；请先精简`, '')
+          if (el) el.value = current
+          return
+        }
+        setValue(candidate)
+        scheduleSave()
+      }
+      return (
+        <div class={['le-subjective', opts.className].filter(Boolean).join(' ')}>
+          <div class="le-writing-hint">{hint}</div>
+          {limits && <div class="le-writing-limits">{limits}</div>}
+          {rules.gridPaper
+            ? (
+              <GridPaperTextarea
+                modelValue={current}
+                cols={rules.gridCols}
+                disabled={locked}
+                ariaLabel={ariaLabel}
+                placeholder={placeholder}
+                plainClass="le-textarea"
+                inputAttrs={attrs}
+                minRows={Math.max(8, opts.minRows ?? 12)}
+                onInput={(value: string, el: HTMLTextAreaElement) => commit(value, el)}
+                onBlur={() => void saveNow()}
+              />
+            )
+            : (
+              <textarea
+                {...attrs}
+                class="le-textarea"
+                aria-label={ariaLabel}
+                rows={opts.minRows ?? (rules.mathTask ? 6 : 9)}
+                value={current}
+                disabled={locked}
+                placeholder={placeholder}
+                onInput={(e) => commit((e.target as HTMLTextAreaElement).value, e.target as HTMLTextAreaElement)}
+                onBlur={() => void saveNow()}
+              ></textarea>
+            )}
+          <div class="le-count-row">
+            <span class="le-count" aria-live="polite">{status.count} {unit}</span>
+            <span class="le-count-basis">{longTextBasis(rules)}</span>
+          </div>
+          {warning ? <div class="le-writing-warning" role="status">{warning}</div> : null}
+          {opts.withPrivateUpload && q.type === 'subjective' && privatePractice()
+            && <PrivatePageUploader key={q.serverGid} question={q} disabled={locked} />}
+        </div>
+      )
+    }
+
     const AnswerInput = ({ q }: { q: Question }) => {
       const r = responseOf(q)
       const locked = editsLocked()||pacePaused.value||exam.submitted || !!exam.confirmed[q._uid]
@@ -576,10 +682,17 @@ export default defineComponent({
       if (q.type === 'fill') {
         const count = expectedBlankCount(q)
         const spec = responseSpec(q)
-        if (spec.kind === 'longText') return <textarea class="le-textarea" rows={6}
-          aria-label="长文填空" disabled={locked} value={r.blanks[0] ?? r.text}
-          onInput={e => setBlank(q, 0, (e.target as HTMLTextAreaElement).value)} onBlur={() => void saveNow()} />
+        if (isLongTextKind(spec.kind)) {
+          return longTextBlock(q, r.blanks[0] ?? r.text, (value) => setBlank(q, 0, value), locked, {
+            ariaLabel: '长文填空',
+            placeholder: '在此输入作答内容',
+            minRows: 6,
+          })
+        }
         const numeric = spec.kind === 'number' || !!spec.number
+        const english = isEnglishQuestion(q, exam.paperProfile)
+        const judgeHint = english ? englishJudgeHint(spec) : ''
+        const activeBlank = Math.min(Math.max(blankFocus.value[q._uid] ?? 0, 0), Math.max(count - 1, 0))
         return (
           <div class={['le-blanks', count > 1 && 'is-multi']}>
             {Array.from({ length: count }, (_, i) => (
@@ -587,15 +700,36 @@ export default defineComponent({
                 {count > 1 ? <span>第 {i + 1} 空</span> : null}
                 <input
                   class="le-input"
+                  {...englishInputAttrs(english)}
                   value={r.blanks[i] ?? ''}
                   disabled={locked}
                   inputmode={numeric ? 'decimal' : undefined}
+                  enterkeyhint={count > 1 ? (i < count - 1 ? 'next' : 'done') : undefined}
                   aria-label={count > 1 ? `第 ${i + 1} 空答案` : '填空答案'}
-                  placeholder={numeric ? "输入数值（可带单位）" : "输入答案"}
+                  placeholder={numeric
+                    ? '输入数值（可带单位）'
+                    : english ? englishBlankPlaceholder(numeric) : '输入答案'}
+                  ref={(el: HTMLInputElement | null) => setBlankRef(q, i, el)}
+                  onFocus={() => { blankFocus.value = { ...blankFocus.value, [q._uid]: i } }}
+                  onKeydown={(e) => {
+                    if (e.key === 'Enter' && count > 1 && i < count - 1) {
+                      e.preventDefault()
+                      focusBlank(q, i + 1)
+                    }
+                  }}
                   onInput={(e) => setBlank(q, i, (e.target as HTMLInputElement).value)} onBlur={() => void saveNow()}
                 />
               </label>
             ))}
+            {count > 1 ? (
+              <div class="le-blank-nav" role="group" aria-label="空位切换">
+                <button type="button" class="ghost le-blank-prev" disabled={locked || activeBlank <= 0}
+                  onClick={() => focusBlank(q, activeBlank - 1)}>上一空</button>
+                <button type="button" class="ghost le-blank-next" disabled={locked || activeBlank >= count - 1}
+                  onClick={() => focusBlank(q, activeBlank + 1)}>下一空</button>
+              </div>
+            ) : null}
+            {english && judgeHint ? <div class="le-input-hint">{judgeHint}</div> : null}
           </div>
         )
       }
@@ -651,22 +785,33 @@ export default defineComponent({
           </div>
         )
       }
-      const spec=responseSpec(q)
-      const limits=[Number(spec.minChars)>0?`至少 ${spec.minChars} 字`:"",Number(spec.maxChars)>0?`最多 ${spec.maxChars} 字`:"",Number(spec.recommendedChars)>0?`建议 ${spec.recommendedChars} 字`:""].filter(Boolean).join(" · ")
+      return longTextBlock(q, r.text, (value) => { r.text = value }, locked, {
+        labelBase: questionLabel(q, TYPE_LABEL[q.type]),
+        withPrivateUpload: true,
+      })
+    }
+
+    const ScratchPad = ({ q }: { q: Question }) => {
+      const r = responseOf(q)
+      const locked = editsLocked() || pacePaused.value || exam.submitted || !!exam.confirmed[q._uid]
       return (
-        <div class="le-subjective">
-          {limits && <div class="le-writing-limits">{limits}</div>}
+        <div class="le-scratch">
+          <div class="le-scratch-head">
+            <b>草稿纸</b>
+            <span class="mini-hint">只用于演算，不计分、不进入答案</span>
+            <button type="button" class="ghost sm le-scratch-clear" disabled={locked || !(r.scratch ?? '').trim()}
+              onClick={() => { r.scratch = ''; void saveNow() }}>清空</button>
+          </div>
           <textarea
-            class="le-textarea"
-            aria-label={`${questionLabel(q, TYPE_LABEL[q.type])}答案 ${limits}`.trim()}
-            rows={9}
-            value={r.text}
+            class="le-textarea le-scratch-input"
+            rows={4}
+            aria-label="草稿纸"
+            value={r.scratch ?? ''}
             disabled={locked}
-            placeholder={`请填写${questionLabel(q, TYPE_LABEL[q.type])}答案，交卷后待人工评分。`}
-            onInput={(e) => { r.text = (e.target as HTMLTextAreaElement).value; scheduleSave() }} onBlur={() => void saveNow()}
+            placeholder="在这里写演算过程，随本题保存"
+            onInput={(e) => { r.scratch = (e.target as HTMLTextAreaElement).value; scheduleSave() }}
+            onBlur={() => void saveNow()}
           ></textarea>
-          <span class="le-count" aria-live="polite">{r.text.trim().length} 字</span>
-          {q.type==="subjective"&&privatePractice()&&<PrivatePageUploader key={q.serverGid} question={q} disabled={locked}/>}
         </div>
       )
     }
@@ -832,10 +977,21 @@ export default defineComponent({
                       }}>
                       <LearnerIconLabel name={materialMode.value === 'split' ? "stack" : "split"} label={materialMode.value === 'split' ? '材料置顶' : '材料分屏'}/>
                     </button> : null}
+                    {exam.paperTools.scratch ? <button class={['le-tool le-scratch-toggle learner-icon-button', scratchOpenUid.value === q._uid && 'is-on']}
+                      aria-pressed={scratchOpenUid.value === q._uid} title="草稿纸（不计分）" aria-label="草稿纸"
+                      onClick={() => { scratchOpenUid.value = scratchOpenUid.value === q._uid ? null : q._uid }}>
+                      <span>草稿</span>
+                    </button> : null}
+                    {exam.paperTools.calculator ? <button class={['le-tool le-calc-toggle learner-icon-button', calcOpen.value && 'is-on']}
+                      aria-pressed={calcOpen.value} title="计算器" aria-label="计算器"
+                      onClick={() => { calcOpen.value = !calcOpen.value }}>
+                      <span>计算</span>
+                    </button> : null}
                   </div>
                 </div>
                 <div class="le-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'} onClick={e=>{const img=(e.target as HTMLElement).closest('img'); if(img?.getAttribute('src')){zoomReturnFocus.value=document.activeElement instanceof HTMLElement?document.activeElement:null;zoomSrc.value=img.getAttribute('src')??'';void nextTick(()=>zoomClose.value?.focus())}}}></div>
                 {h('div',{style:{display:'contents'}},!((exam.submitted || canShowAnswer(q)) && hasChoiceOptions(q.type))?[h(AnswerInput,{q})]:[])}
+                {exam.paperTools.scratch && scratchOpenUid.value === q._uid ? h(ScratchPad, { q }) : null}
                 {q.note ? <div class="le-note"><b>我的笔记</b><p>{q.note}</p></div> : null}
                 {!exam.submitted && !(privatePractice()&&q.type==='subjective') && needsQuestionConfirmation(q)
                   ? <div class="le-confirm">
@@ -991,6 +1147,8 @@ export default defineComponent({
               </section>
             </div>
           ) : null}
+
+          {calcOpen.value ? <ExamCalculator onClose={() => { calcOpen.value = false }} /> : null}
 
           {zoomSrc.value ? (
             <div ref={zoomPanel} class="le-zoom" role="dialog" aria-modal="true" aria-label="图片放大"

@@ -153,7 +153,13 @@ data class ResponseSpec(
     val fragments: List<ResponseItem> = emptyList(),
     val number: NumberSpec? = null,
     val caseSensitive: Boolean = false,
-    val ignorePunctuation: Boolean = true
+    val ignorePunctuation: Boolean = true,
+    /** 计数单位：`chars` 按字素，`words` 按英文词；旧题缺省按字。 */
+    val countUnit: String = COUNT_UNIT_CHARS,
+    /** 作文格纸（仅题目显式声明且按字计数时生效）。 */
+    val gridPaper: Boolean = false,
+    /** 每行格数 10–40，缺省 20。 */
+    val gridCols: Int = GRID_COLS_DEFAULT
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("version", version)
@@ -164,6 +170,9 @@ data class ResponseSpec(
         if (recommendedChars > 0) put("recommendedChars", recommendedChars)
         put("inputModes", JSONArray(inputModes.sorted()))
         put("charCount", charCount)
+        if (countUnit == COUNT_UNIT_WORDS) put("countUnit", countUnit)
+        if (gridPaper) put("gridPaper", true)
+        if (gridPaper || gridCols != GRID_COLS_DEFAULT) put("gridCols", gridCols)
         if (expectedCount > 0) put("expectedCount", expectedCount)
         if (blankIds.isNotEmpty()) put("blankIds", JSONArray(blankIds))
         fun putItems(key: String, items: List<ResponseItem>) {
@@ -199,6 +208,17 @@ data class ResponseSpec(
         const val CURRENT_VERSION = 1
         const val CHAR_COUNT_INCLUDING_PUNCTUATION = "including_punctuation"
         const val CHAR_COUNT_EXCLUDING_PUNCTUATION = "excluding_punctuation"
+        const val COUNT_UNIT_CHARS = "chars"
+        const val COUNT_UNIT_WORDS = "words"
+        const val GRID_COLS_MIN = 10
+        const val GRID_COLS_MAX = 40
+        const val GRID_COLS_DEFAULT = 20
+
+        fun normalizeCountUnit(raw: String?): String =
+            if (raw == COUNT_UNIT_WORDS) COUNT_UNIT_WORDS else COUNT_UNIT_CHARS
+
+        fun normalizeGridCols(value: Int): Int =
+            if (value in GRID_COLS_MIN..GRID_COLS_MAX) value else GRID_COLS_DEFAULT
 
         private fun parseNumberSpec(o: JSONObject): NumberSpec? {
             val nested = o.optJSONObject("number")
@@ -259,7 +279,10 @@ data class ResponseSpec(
                     fragments = parseItems(o, "fragments", "f"),
                     number = parseNumberSpec(o),
                     caseSensitive = o.optBoolean("caseSensitive", false),
-                    ignorePunctuation = o.optBoolean("ignorePunctuation", true)
+                    ignorePunctuation = o.optBoolean("ignorePunctuation", true),
+                    countUnit = normalizeCountUnit(o.optString("countUnit")),
+                    gridPaper = o.optBoolean("gridPaper", false),
+                    gridCols = normalizeGridCols(o.optInt("gridCols", GRID_COLS_DEFAULT))
                 )
             }.getOrNull()
         }

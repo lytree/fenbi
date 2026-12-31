@@ -761,6 +761,7 @@ object QuestionCardBinder {
         val density = ctx.resources.displayMetrics.density
         val response = com.lytree.qbank.data.model.ResponseSpec.fromJson(q.responseJson)
         val number = response?.kind == "number" || response?.number != null
+        val english = !number && EnglishInput.isEnglishQuestion(q, cb.paperTextConfig.paperProfile)
         val declared = response?.expectedCount?.takeIf { it > 0 }
         val standardCount = q.answer.split("||").takeIf { it.size > 1 }?.size ?: 1
         val count = (declared ?: standardCount).coerceAtLeast(1)
@@ -847,6 +848,7 @@ object QuestionCardBinder {
                     background = null
                     hint = when {
                         number -> "数值"
+                        english -> EnglishInput.blankPlaceholder(false)
                         n > 1 -> "第 ${index + 1} 空"
                         else -> "输入答案"
                     }
@@ -854,14 +856,19 @@ object QuestionCardBinder {
                         android.text.InputType.TYPE_CLASS_NUMBER or
                             android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or
                             android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+                    } else if (english) {
+                        android.text.InputType.TYPE_CLASS_TEXT or
+                            android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                     } else {
                         android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
                     }
-                    imeOptions = if (n > 1) {
+                    imeOptions = (if (n > 1) {
                         android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
                     } else {
                         android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-                    }
+                    }) or if (english) {
+                        android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                    } else 0
                     isFocusable = !readOnly
                     isFocusableInTouchMode = !readOnly
                     isCursorVisible = !readOnly
@@ -996,6 +1003,22 @@ object QuestionCardBinder {
             }
         }
 
+        if (english) {
+            val judge = TextView(ctx).apply {
+                text = EnglishInput.judgeHint(response)
+                textSize = 12f * fontScale
+                setTextColor(hintColor)
+                setPadding(
+                    ctx.resources.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start),
+                    0,
+                    ctx.resources.getDimensionPixelSize(R.dimen.fb_content_padding_h),
+                    (4 * density).toInt()
+                )
+                contentDescription = text
+            }
+            b.optionsBox.addView(judge)
+        }
+
         if (count > 1 && !readOnly) {
             val nav = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1043,6 +1066,7 @@ object QuestionCardBinder {
         val ctx = b.root.context
         val density = ctx.resources.displayMetrics.density
         val rules = LongTextRules.forQuestion(q, cb.paperTextConfig)
+        val english = EnglishInput.isEnglishQuestion(q, cb.paperTextConfig.paperProfile)
         val initial = (answerState?.payload as? String) ?: answers[q.id].orEmpty()
         val inputColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_body)
         val hintColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_hint)
@@ -1097,11 +1121,16 @@ object QuestionCardBinder {
             hint = when {
                 readOnly -> "未填写文字答案"
                 rules.mathTask -> "在此输入步骤，或使用下方手写批注"
+                english -> EnglishInput.writingPlaceholder()
                 else -> "在此输入作答内容"
             }
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                if (english) {
+                    android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                } else {
+                    android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                }
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NONE
             setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
             isFocusable = !readOnly
@@ -1118,6 +1147,27 @@ object QuestionCardBinder {
             )
         )
         root.addView(field)
+
+        // 作文格纸：按每行格数画格线，提供段首缩进与切换普通输入。
+        var gridOn = true
+        var gridMeta: TextView? = null
+        var gridDrawable: GridPaperDrawable? = null
+        val plainFieldBg = field.background
+        fun applyGridBackground() {
+            if (!rules.gridPaper) return
+            if (gridOn) {
+                val drawable = gridDrawable ?: GridPaperDrawable(
+                    rules.gridCols,
+                    edit.lineHeight.coerceAtLeast((24 * density).toInt()),
+                    borderNormal,
+                    bgNormal
+                ).also { gridDrawable = it }
+                field.background = drawable
+                edit.background = null
+            } else {
+                field.background = plainFieldBg
+            }
+        }
 
         val count = TextView(ctx).apply {
             textSize = 12f * fontScale
@@ -1145,6 +1195,74 @@ object QuestionCardBinder {
             val warningText = LongTextAnswer.warningText(rules, status)
             warning.visibility = if (warningText == null) View.GONE else View.VISIBLE
             warning.text = warningText.orEmpty()
+            gridMeta?.text = if (gridOn) {
+                "已占 ${GridPaper.layout(edit.text?.toString().orEmpty(), rules.gridCols).lines} 行"
+            } else {
+                "普通输入"
+            }
+        }
+
+        if (rules.gridPaper) {
+            val bar = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (8 * density).toInt() }
+            }
+            val title = TextView(ctx).apply {
+                text = "作文格纸 · 每行 ${rules.gridCols} 格"
+                textSize = 12f * fontScale
+                setTextColor(metaColor)
+            }
+            val meta = TextView(ctx).apply {
+                textSize = 12f * fontScale
+                setTextColor(metaColor)
+                setPadding((8 * density).toInt(), 0, 0, 0)
+            }
+            gridMeta = meta
+            val spacer = View(ctx).apply {
+                layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+            }
+            val indentButton = touchedButton(ctx, "段首缩进两格", metaColor, density, fontScale).apply {
+                contentDescription = "段首缩进两格"
+                visibility = if (readOnly) View.GONE else View.VISIBLE
+                setOnClickListener {
+                    if (readOnly) return@setOnClickListener
+                    val text = edit.text?.toString().orEmpty()
+                    val caret = edit.selectionStart.takeIf { it >= 0 }?.coerceIn(0, text.length)
+                        ?: text.length
+                    val (next, newCaret) = GridPaper.insertParagraphIndent(text, caret)
+                    if (next != text) {
+                        edit.setText(next)
+                        edit.setSelection(newCaret.coerceIn(0, next.length))
+                    }
+                }
+            }
+            val toggleButton = touchedButton(ctx, "切换普通输入", metaColor, density, fontScale).apply {
+                contentDescription = "切换普通输入或作文格纸"
+                visibility = if (readOnly) View.GONE else View.VISIBLE
+                setOnClickListener {
+                    if (readOnly) return@setOnClickListener
+                    gridOn = !gridOn
+                    applyGridBackground()
+                    indentButton.visibility = if (gridOn) View.VISIBLE else View.GONE
+                    text = if (gridOn) "切换普通输入" else "切换作文格纸"
+                    renderCount()
+                }
+            }
+            bar.addView(title)
+            bar.addView(meta)
+            bar.addView(spacer)
+            bar.addView(indentButton)
+            bar.addView(toggleButton)
+            root.addView(bar, root.indexOfChild(field))
+            applyGridBackground()
+            edit.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                gridDrawable?.updateRowHeight(edit.lineHeight)
+            }
+            renderCount()
         }
 
         if (!readOnly) {
@@ -1167,7 +1285,11 @@ object QuestionCardBinder {
                         edit.setSelection(selStart.coerceAtMost(selEnd), selStart.coerceAtLeast(selEnd))
                         before = original
                         rejected = false
-                        android.widget.Toast.makeText(ctx, "已达字数上限，本次输入未写入", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(
+                            ctx,
+                            "已达${rules.unit}数上限 ${rules.maxChars} ${rules.unit}，本次输入未写入；请先精简",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
                     }
                     answers[q.id] = edit.text?.toString().orEmpty()
                     cb.onTextAnswerChanged?.invoke(q) ?: cb.onAnswerChanged(q)

@@ -220,6 +220,7 @@ class ExamActivity : AppCompatActivity() {
         val progress: ExamProgress?,
         val policy: Policy,
         val paperConfigJson: String,
+        val paperProfile: String,
         val settings: SessionSettings,
         val sessionKey: String,
         val drafts: List<DraftAnswerRow>,
@@ -608,6 +609,7 @@ class ExamActivity : AppCompatActivity() {
                     progress = if (settings.createsRecord && paper.id > 0L) db.getProgress(paper.id, scoped.key) else null,
                     policy = db.getPolicy(),
                     paperConfigJson = paper.configJson,
+                    paperProfile = paper.profile.code,
                     settings = settings,
                     sessionKey = sessionKey,
                     drafts = if (rid > 0L) db.loadDraftAnswers(rid) else emptyList(),
@@ -658,6 +660,7 @@ class ExamActivity : AppCompatActivity() {
             judgePolicy = data.policy
             paperConfigJson = data.paperConfigJson
             paperTextConfig = PaperTextConfig.fromJson(data.paperConfigJson)
+                .copy(paperProfile = data.paperProfile)
             questionTimer = QuestionTimer(db).apply { bindRecord(recordId) }
             val paceOwner=StudyStore.currentOwner(this@ExamActivity)
             val paceRequested=!reciteMode && recordId>0 && intent.getBooleanExtra(EXTRA_PACE_CONFIGURE,false) && PaceSyncCoordinator.available(this@ExamActivity)
@@ -1984,7 +1987,7 @@ class ExamActivity : AppCompatActivity() {
         writingLauncher.launch(
             WritingActivity.intent(
                 this, q, recordId, paperId, scopeKey, text, paperConfigJson,
-                currentPos + 1, nightMode, fontScale
+                currentPos + 1, nightMode, fontScale, paperTextConfig.paperProfile
             )
         )
     }
@@ -2090,7 +2093,7 @@ class ExamActivity : AppCompatActivity() {
             val response = ResponseSpec.fromJson(q.responseJson)
             when {
                 response?.kind == "number" -> AnswerState.KIND_NUMBER
-                response?.kind == "longText" || response?.taskKind in setOf(
+                response?.kind in setOf("longText", "subjective", "handwriting") || response?.taskKind in setOf(
                     TaskKind.ESSAY, TaskKind.CALCULATION, TaskKind.PROOF
                 ) -> AnswerState.KIND_SUBJECTIVE
                 fillBlankCount(q, response) > 1 -> AnswerState.KIND_BLANKS

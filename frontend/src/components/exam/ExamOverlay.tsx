@@ -210,6 +210,7 @@ export default defineComponent({
       q => {
         if (isAutoJudgedChoice(q)) scheduleAutoNext(q, judgeChoiceImmediately(q))
       },
+      exam.paperTextConfig,
     )
 
     const jumpTo = (i: number) => {

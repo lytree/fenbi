@@ -1,8 +1,17 @@
 import { ref } from 'vue'
-import { expectedBlankCount, matchItems, orderItems, displayOrder, fillAnswerText, responseSpec, type ExamResponse } from '../../features/exam/exam'
+import { exam, expectedBlankCount, matchItems, orderItems, displayOrder, fillAnswerText, responseSpec, type ExamResponse } from '../../features/exam/exam'
 import { renderInline } from '../../shared/render/markdown'
 import { toast } from '../../features/editor/paper-store'
 import type { Question } from '../../types'
+import {
+  DEFAULT_PAPER_TEXT_CONFIG, acceptsLongTextEdit, longTextBasis, longTextHint, longTextLimitsText,
+  longTextRulesFor, longTextStatus, longTextUnit, longTextWarning, type PaperTextConfig,
+} from '../../shared/domain/longText'
+import {
+  englishBlankPlaceholder, englishInputAttrs, englishJudgeHint, englishWritingPlaceholder, isEnglishQuestion,
+} from '../../shared/domain/englishInput'
+import { isLongTextKind } from '../../shared/domain/spec'
+import GridPaperTextarea from './GridPaperTextarea'
 
 const isMulti = (t: string): boolean => t === 'multi' || t === 'uncertain'
 
@@ -11,8 +20,24 @@ export function useAnswerBlock(
   responseOf: (q: Question) => ExamResponse,
   locked: (q: Question) => boolean = () => false,
   onSinglePick?: (q: Question) => void,
+  paperTextConfig: PaperTextConfig = DEFAULT_PAPER_TEXT_CONFIG,
 ) {
   const selectedLeft = ref<Record<number, string>>({})
+  const blankFocus = ref<Record<number, number>>({})
+  const blankRefs = new Map<number, (HTMLInputElement | null)[]>()
+
+  const setBlankRef = (q: Question, i: number, el: HTMLInputElement | null) => {
+    const list = blankRefs.get(q._uid) ?? []
+    list[i] = el
+    blankRefs.set(q._uid, list)
+  }
+
+  const focusBlank = (q: Question, i: number) => {
+    const target = blankRefs.get(q._uid)?.[i]
+    if (!target) return
+    blankFocus.value = { ...blankFocus.value, [q._uid]: i }
+    target.focus()
+  }
 
   const pickOption = (q: Question, key: string) => {
     // 已判题的单选 / 判断不能改答案；多选确认前仍可自由增减。
@@ -84,6 +109,73 @@ export function useAnswerBlock(
 
   /* ---------------------------------------------------------- 作答视图 */
 
+  const longTextBlock = (
+    q: Question,
+    current: string,
+    setValue: (value: string) => void,
+    opts: { ariaLabel?: string; labelBase?: string; placeholder?: string; minRows?: number } = {},
+  ) => {
+    const rules = longTextRulesFor(q, paperTextConfig)
+    const status = longTextStatus(rules, current)
+    const limits = longTextLimitsText(rules)
+    const hint = longTextHint(rules)
+    const warning = longTextWarning(rules, status)
+    const english = isEnglishQuestion(q, exam.paperProfile)
+    const unit = longTextUnit(rules)
+    const attrs = englishInputAttrs(english)
+    const placeholder = english
+      ? englishWritingPlaceholder()
+      : opts.placeholder ?? (rules.mathTask ? '在此输入解答或证明步骤' : '在此输入作答内容')
+    const ariaLabel = opts.ariaLabel ?? `${opts.labelBase ?? '长文'}答案 ${limits || hint}`.trim()
+    const commit = (candidate: string, el?: HTMLTextAreaElement | null) => {
+      if (!locked(q) && !acceptsLongTextEdit(current, candidate, rules)) {
+        toast(`已达字数上限 ${rules.maxChars} ${unit}，本次输入未写入；请先精简`, '')
+        if (el) el.value = current
+        return
+      }
+      setValue(candidate)
+    }
+    return (
+      <>
+        <div class="exam-writing-hint">{hint}</div>
+        {limits && <div class="exam-writing-limits">{limits}</div>}
+        {rules.gridPaper
+          ? (
+            <GridPaperTextarea
+              modelValue={current}
+              cols={rules.gridCols}
+              disabled={locked(q)}
+              ariaLabel={ariaLabel}
+              placeholder={placeholder}
+              plainClass="exam-textarea"
+              inputAttrs={attrs}
+              minRows={Math.max(8, opts.minRows ?? 12)}
+              onInput={(value: string, el: HTMLTextAreaElement) => commit(value, el)}
+            />
+          )
+          : (
+            <textarea
+              {...attrs}
+              class="exam-textarea"
+              rows={opts.minRows ?? (rules.mathTask ? 5 : 6)}
+              value={current}
+              disabled={locked(q)}
+              placeholder={placeholder}
+              aria-label={ariaLabel}
+              onInput={(e) => commit((e.target as HTMLTextAreaElement).value, e.target as HTMLTextAreaElement)}
+            ></textarea>
+          )}
+        <div class="exam-hint">
+          已写 {status.count} {unit} · {longTextBasis(rules)}
+          {rules.minChars > 0 ? ` · 至少 ${rules.minChars}` : ''}
+          {rules.maxChars > 0 ? ` · 最多 ${rules.maxChars}` : ''}
+          {rules.recommendedChars > 0 ? ` · 建议 ${rules.recommendedChars}` : ''}
+        </div>
+        {warning ? <div class="exam-writing-warning" role="status">{warning}</div> : null}
+      </>
+    )
+  }
+
   const ChoiceBlock = ({ q }: { q: Question }) => {
     const r = responseOf(q)
     const selected = new Set(r.text.split(',').filter(Boolean).map((x) => x.toUpperCase()))
@@ -112,65 +204,82 @@ export function useAnswerBlock(
     const count = expectedBlankCount(q)
     const spec = responseSpec(q)
     const numeric = spec.kind === 'number' || !!spec.number
+    if (isLongTextKind(spec.kind)) {
+      const current = r.blanks[0] ?? r.text
+      return longTextBlock(q, current, (value) => setBlank(q, 0, value), {
+        ariaLabel: '长文填空',
+        placeholder: '在此输入作答内容',
+        minRows: 6,
+      })
+    }
+    const english = isEnglishQuestion(q, exam.paperProfile)
+    const judgeHint = english ? englishJudgeHint(spec) : ''
     if (count <= 1) {
       return (
-        <input
-          class="exam-input"
-          type="text"
-          inputmode={numeric ? 'decimal' : undefined}
-          value={r.blanks[0] ?? ''}
-          placeholder={numeric ? '输入数值（可带单位）' : '输入答案'}
-          onInput={(e) => setBlank(q, 0, (e.target as HTMLInputElement).value)}
-        />
+        <>
+          <input
+            class="exam-input"
+            type="text"
+            {...englishInputAttrs(english)}
+            inputmode={numeric ? 'decimal' : undefined}
+            value={r.blanks[0] ?? ''}
+            disabled={locked(q)}
+            placeholder={numeric ? '输入数值（可带单位）' : english ? englishBlankPlaceholder(numeric) : '输入答案'}
+            onInput={(e) => setBlank(q, 0, (e.target as HTMLInputElement).value)}
+          />
+          {english && judgeHint ? <div class="exam-input-hint">{judgeHint}</div> : null}
+        </>
       )
     }
+    const shown = Math.min(r.blanks.length, count)
+    const active = Math.min(Math.max(blankFocus.value[q._uid] ?? 0, 0), Math.max(shown - 1, 0))
     return (
       <div class="exam-blanks">
-        {Array.from({ length: Math.min(r.blanks.length, count) }, (_, i) => (
+        {Array.from({ length: shown }, (_, i) => (
           <label class="exam-blank" key={i}>
             <span class="k">第 {i + 1} 空</span>
             <input
               class="exam-input"
               type="text"
+              {...englishInputAttrs(english)}
               inputmode={numeric ? 'decimal' : undefined}
+              enterkeyhint={i < shown - 1 ? 'next' : 'done'}
               value={r.blanks[i] ?? ''}
+              disabled={locked(q)}
+              aria-label={`第 ${i + 1} 空答案`}
+              placeholder={numeric ? '输入数值（可带单位）' : english ? englishBlankPlaceholder(numeric) : ''}
+              ref={(el: HTMLInputElement | null) => setBlankRef(q, i, el)}
+              onFocus={() => { blankFocus.value = { ...blankFocus.value, [q._uid]: i } }}
+              onKeydown={(e) => {
+                if (e.key === 'Enter' && i < shown - 1) {
+                  e.preventDefault()
+                  focusBlank(q, i + 1)
+                }
+              }}
               onInput={(e) => setBlank(q, i, (e.target as HTMLInputElement).value)}
             />
           </label>
         ))}
+        <div class="exam-blank-nav" role="group" aria-label="空位切换">
+          <button type="button" class="ghost sm" disabled={active <= 0} onClick={() => focusBlank(q, active - 1)}>上一空</button>
+          <button type="button" class="ghost sm" disabled={active >= shown - 1} onClick={() => focusBlank(q, active + 1)}>下一空</button>
+        </div>
         {r.blanks.length < count && (
           <button class="ghost sm" onClick={() => {
             r.blanks = r.blanks.concat(Array(Math.min(count - r.blanks.length, 100)).fill(''))
           }}>继续显示空格（已显示 {r.blanks.length} / {count}）</button>
         )}
+        {english && judgeHint ? <div class="exam-input-hint">{judgeHint}</div> : null}
       </div>
     )
   }
 
   const SubjectiveBlock = ({ q }: { q: Question }) => {
     const r = responseOf(q)
-    const spec = responseSpec(q)
-    const min = Number(spec.minChars)
-    const max = Number(spec.maxChars)
-    const recommended = Number(spec.recommendedChars)
-    const chars = r.text.trim().length
-    return (
-      <>
-        <textarea
-          class="exam-textarea"
-          rows={6}
-          value={r.text}
-          placeholder="在这里作答；交卷后主观题由本人评分"
-          onInput={(e) => { r.text = (e.target as HTMLTextAreaElement).value }}
-        ></textarea>
-        <div class="exam-hint">
-          已写 {chars} 字
-          {Number.isFinite(min) && min > 0 ? ` · 至少 ${min}` : ''}
-          {Number.isFinite(max) && max > 0 ? ` · 最多 ${max}` : ''}
-          {Number.isFinite(recommended) && recommended > 0 ? ` · 建议 ${recommended}` : ''}
-        </div>
-      </>
-    )
+    return longTextBlock(q, r.text, (value) => { r.text = value }, {
+      labelBase: '主观',
+      placeholder: '在此输入作答内容',
+    })
   }
 
   const MatchBlock = ({ q }: { q: Question }) => {

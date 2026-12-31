@@ -154,10 +154,17 @@
 .learning-exam .le-option .le-option-key { width:34px; flex:0 0 34px; height:34px; }
 .learning-exam .le-options.is-multi .le-option-key,
 .learning-exam .pv-opts.multi .pv-key, .learning-report .pv-opts.multi .pv-key { border-radius:5px; }
+.learning-exam .le-writing-hint {
+  padding:8px 12px; margin-bottom:8px; border-radius:4px;
+  background:var(--primary-bg); color:var(--primary); font-size:13px; line-height:1.6;
+}
 .learning-exam .le-writing-limits {
   padding:8px 12px; margin-bottom:8px; border-radius:4px;
   background:var(--primary-bg); color:var(--primary); font-size:13px; line-height:1.6;
 }
+.learning-exam .le-count-row { display:flex; justify-content:flex-end; gap:8px; margin-top:6px; }
+.learning-exam .le-count-basis { color:var(--text-tertiary); font-size:13px; }
+.learning-exam .le-writing-warning { margin-top:4px; color:var(--danger); font-size:13px; line-height:1.5; }
 .learning-exam :is(.le-input,.le-textarea,.le-match-col button,.le-order-row) {
   box-sizing:border-box; min-width:0; font-size:var(--le-reading-size,16px); line-height:1.6;
   overflow-wrap:anywhere;

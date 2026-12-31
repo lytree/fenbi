@@ -71,6 +71,12 @@ test('responseSpec version/count/chars/number tolerances 校验', () => {
     [{ number: { toleranceAbs: -0.1 } }, /toleranceAbs.*有限非负/],
     [{ number: { toleranceRel: Number.NaN } }, /toleranceRel.*有限非负/],
     [{ toleranceAbs: -1 }, /toleranceAbs.*有限非负/],
+    [{ countUnit: 'lines' }, /countUnit 非法/],
+    [{ gridPaper: 'yes' }, /gridPaper 必须是布尔值/],
+    [{ gridCols: 9 }, /gridCols 必须是 10–40 的整数/],
+    [{ gridCols: 41 }, /gridCols 必须是 10–40 的整数/],
+    [{ gridCols: 20.5 }, /gridCols 必须是 10–40 的整数/],
+    [{ gridCols: '20' }, /gridCols 必须是 10–40 的整数/],
   ]
   for (const [spec, pattern] of cases) {
     const parsed = question({ responseSpec: spec })
@@ -84,6 +90,17 @@ test('responseSpec version/count/chars/number tolerances 校验', () => {
     },
   })
   assert.equal(valid.success, true)
+  const english = question({
+    responseSpec: {
+      version: 1, kind: 'longText', taskKind: 'essay', countUnit: 'words',
+      minChars: 80, maxChars: 120,
+    },
+  })
+  assert.equal(english.success, true)
+  const grid = question({
+    responseSpec: { version: 1, kind: 'longText', gridPaper: true, gridCols: 25 },
+  })
+  assert.equal(grid.success, true)
 })
 
 test('gradingSpec rubric 重复 id 明确报错', () => {

@@ -25,7 +25,7 @@ object DisciplineSpecValidator {
         if (o.optInt("version", 1) != 1) throw IllegalArgumentException("responseSpec.version 仅支持 1")
         val kind = o.optString("kind").ifBlank { o.optString("type") }
         val allowed = setOf(
-            "text", "number", "blanks", "longText", "handwriting",
+            "text", "number", "blanks", "longText", "handwriting", "subjective",
             "match", "order", "single", "multi", "judge"
         )
         if (kind !in allowed) throw IllegalArgumentException("responseSpec.kind 非法：$kind")
@@ -53,6 +53,24 @@ object DisciplineSpecValidator {
             )
         ) {
             throw IllegalArgumentException("charCount 非法：$charCount")
+        }
+        if (o.has("hardMax") && o.opt("hardMax") !is Boolean) {
+            throw IllegalArgumentException("hardMax 必须是布尔值")
+        }
+        if (o.has("countUnit")) {
+            val unit = o.optString("countUnit")
+            if (unit != ResponseSpec.COUNT_UNIT_CHARS && unit != ResponseSpec.COUNT_UNIT_WORDS) {
+                throw IllegalArgumentException("countUnit 非法：$unit")
+            }
+        }
+        if (o.has("gridPaper") && o.opt("gridPaper") !is Boolean) {
+            throw IllegalArgumentException("gridPaper 必须是布尔值")
+        }
+        if (o.has("gridCols")) {
+            val cols = o.opt("gridCols")
+            if (cols !is Int || cols < ResponseSpec.GRID_COLS_MIN || cols > ResponseSpec.GRID_COLS_MAX) {
+                throw IllegalArgumentException("gridCols 必须是 10–40 的整数")
+            }
         }
         val minChars = o.optInt("minChars", 0)
         val maxChars = o.optInt("maxChars", 0)

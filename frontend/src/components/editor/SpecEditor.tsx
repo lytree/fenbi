@@ -3,14 +3,15 @@ import type { PropType } from 'vue'
 import type { Question } from '../../types'
 import { setQuestionSpec, updateQuestion } from '../../store'
 import {
-  CHAR_COUNT_MODES, GRADING_MODES, GRADING_MODE_LABEL, INPUT_MODES, RESPONSE_KINDS,
-  RESPONSE_KIND_LABEL, TASK_KINDS, TASK_KIND_LABEL, TOLERANCE_MODES,
+  CHAR_COUNT_MODES, COUNT_UNITS, GRADING_MODES, GRADING_MODE_LABEL, GRID_COLS_MAX, GRID_COLS_MIN,
+  INPUT_MODES, RESPONSE_KINDS, RESPONSE_KIND_LABEL, TASK_KINDS, TASK_KIND_LABEL, TOLERANCE_MODES,
   answerBlankCount, gradingSpecIssues, gradingSpecOf, inferResponseKind, isEmptySpec, itemsToSpec,
   patchGradingSpec, patchResponseSpec, responseSpecIssues, responseSpecOf, specItems, specObject,
   specSyntaxError, specText, splitAnswerBlanks, joinAnswerBlanks,
   type SpecItem, type SpecObject,
 } from '../../shared/domain/spec'
 import QTextField from '../common/QTextField'
+import { wordTemplateFor } from '../../shared/domain/longText'
 
 function isPlainObject(value: unknown): value is SpecObject {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -58,6 +59,18 @@ export default defineComponent({
 
     const patch = (fields: SpecObject) => {
       setQuestionSpec(q(), 'responseSpec', patchResponseSpec(responseRaw.value, fields))
+    }
+
+    const applyWordTemplate = () => {
+      const taskKind = text(response.value.taskKind) || 'general'
+      const template = wordTemplateFor(taskKind, q().subject)
+      patch({
+        taskKind,
+        minChars: template.minChars,
+        maxChars: template.maxChars,
+        recommendedChars: template.recommendedChars,
+        countUnit: template.countUnit,
+      })
     }
 
     const patchNumber = (fields: SpecObject) => {
@@ -134,7 +147,8 @@ export default defineComponent({
       if (!error) setQuestionSpec(q(), 'gradingSpec', specObject(value))
     }
 
-    const grammarMode = computed<string>(() => text(grading.value.mode) || 'auto')
+    // 缺省主观题由人工评分；仅明确保存的旧 auto 才标记为历史设置。
+    const grammarMode = computed<string>(() => text(grading.value.mode) || (q().type === 'subjective' ? 'manual' : 'auto'))
     const rubric = computed<SpecItem[]>(() => specItems(grading.value.rubric).map((item, i) => ({
       id: item.id || `dim${i + 1}`,
       text: item.text,
@@ -279,7 +293,8 @@ export default defineComponent({
       const blanks = splitAnswerBlanks(q().answer)
       const declared = typeof spec.expectedCount === 'number' ? spec.expectedCount : 0
       const actual = answerBlankCount(q().answer)
-      const isTextKind = kind.value === 'longText' || kind.value === 'subjective' || kind.value === 'text'
+      const isTextKind = kind.value === 'longText' || kind.value === 'subjective'
+        || kind.value === 'text' || kind.value === 'handwriting'
 
       return (
         <div class="spec-editor" data-spec-editor={q()._uid}>
@@ -294,7 +309,7 @@ export default defineComponent({
 
             <div class="spec-grid-row">
               <label class="spec-field">
-                <span>kind（作答类型）</span>
+                <span title="kind">作答类型</span>
                 <select
                   class="field small"
                   value={kind.value}
@@ -310,7 +325,7 @@ export default defineComponent({
                       expectedCount: v.trim() ? Number(v) : undefined,
                     }), '1')}
                     <label class="spec-field">
-                      <span>blankIds（逗号分隔）</span>
+                      <span>空位编号（逗号分隔）</span>
                       <input
                         class="field small"
                         value={blankIdsText.value}
@@ -354,26 +369,30 @@ export default defineComponent({
             {kind.value === 'number' || Object.keys(numberSpec.value).length
               ? (
                 <div class="spec-block">
-                  <div class="spec-block-head"><span>数值判分</span></div>
+                  <div class="spec-block-head"><span>数值判分</span><span class="mini-hint">数学 / 资料分析等数值题</span></div>
                   <div class="spec-grid-row">
-                    {numberField('toleranceAbs', numberValue(numberSpec.value.toleranceAbs), (v) => patchNumber({
+                    {numberField('绝对容差', numberValue(numberSpec.value.toleranceAbs), (v) => patchNumber({
                       toleranceAbs: v.trim() ? Number(v) : undefined,
                     }))}
-                    {numberField('toleranceRel', numberValue(numberSpec.value.toleranceRel), (v) => patchNumber({
+                    {numberField('相对容差', numberValue(numberSpec.value.toleranceRel), (v) => patchNumber({
                       toleranceRel: v.trim() ? Number(v) : undefined,
                     }))}
                     <label class="spec-field">
-                      <span>toleranceMode</span>
+                      <span>容差模式</span>
                       <select
                         class="field small"
                         value={text(numberSpec.value.toleranceMode) || 'abs_or_rel'}
                         onChange={(e) => patchNumber({ toleranceMode: (e.target as HTMLSelectElement).value })}
                       >
-                        {TOLERANCE_MODES.map((m) => <option value={m}>{m}</option>)}
+                        {TOLERANCE_MODES.map((m) => (
+                          <option value={m}>
+                            {m === 'abs_or_rel' ? '绝对或相对' : m === 'abs' ? '仅绝对' : '仅相对'}
+                          </option>
+                        ))}
                       </select>
                     </label>
                     <label class="spec-field">
-                      <span>unit</span>
+                      <span>标准单位</span>
                       <input
                         class="field small"
                         value={text(numberSpec.value.unit)}
@@ -384,7 +403,7 @@ export default defineComponent({
                     {checkbox(!!numberSpec.value.unitRequired, (v) => patchNumber({ unitRequired: v }), '必须带单位')}
                   </div>
                   <label class="spec-field">
-                    <span>unitAliases（每行 alias=标准单位）</span>
+                    <span>单位别名（每行 别名=标准单位）</span>
                     <textarea
                       class="field small"
                       rows={2}
@@ -413,7 +432,7 @@ export default defineComponent({
                   <div class="spec-block-head"><span>长文作答</span></div>
                   <div class="spec-grid-row">
                     <label class="spec-field">
-                      <span>taskKind</span>
+                      <span title="taskKind">题目类型</span>
                       <select
                         class="field small"
                         value={text(spec.taskKind) || 'general'}
@@ -422,13 +441,13 @@ export default defineComponent({
                         {TASK_KINDS.map((k) => <option value={k}>{TASK_KIND_LABEL[k]} · {k}</option>)}
                       </select>
                     </label>
-                    {numberField('minChars', numberValue(spec.minChars), (v) => patch({ minChars: v.trim() ? Number(v) : undefined }), '1')}
-                    {numberField('maxChars', numberValue(spec.maxChars), (v) => patch({ maxChars: v.trim() ? Number(v) : undefined }), '1')}
-                    {numberField('recommendedChars', numberValue(spec.recommendedChars), (v) => patch({
+                    {numberField('最少字数', numberValue(spec.minChars), (v) => patch({ minChars: v.trim() ? Number(v) : undefined }), '1')}
+                    {numberField('最多字数', numberValue(spec.maxChars), (v) => patch({ maxChars: v.trim() ? Number(v) : undefined }), '1')}
+                    {numberField('建议字数', numberValue(spec.recommendedChars), (v) => patch({
                       recommendedChars: v.trim() ? Number(v) : undefined,
                     }), '1')}
                     <label class="spec-field">
-                      <span>charCount</span>
+                      <span title="charCount">字数口径</span>
                       <select
                         class="field small"
                         value={text(spec.charCount) || 'including_punctuation'}
@@ -439,6 +458,26 @@ export default defineComponent({
                         ))}
                       </select>
                     </label>
+                    <label class="spec-field">
+                      <span title="countUnit">计数单位</span>
+                      <select
+                        class="field small"
+                        value={text(spec.countUnit) || 'chars'}
+                        onChange={(e) => patch({
+                          countUnit: (e.target as HTMLSelectElement).value === 'words'
+                            ? 'words'
+                            : undefined,
+                        })}
+                      >
+                        {COUNT_UNITS.map((u) => (
+                          <option value={u}>{u === 'words' ? '按英文词' : '按字'}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div class="spec-row-actions">
+                    <button type="button" class="ghost sm spec-word-template" onClick={applyWordTemplate}>按题目类型套用示例字数（可改）</button>
+                    <span class="mini-hint">只填充示例值，不强制；英语写作/翻译按词计数（80–120 词仅为示例）；翻译 / 赏析 / 计算 / 证明默认不限制字数。</span>
                   </div>
                   <div class="spec-checks">
                     {INPUT_MODES.map((mode) => {
@@ -452,7 +491,19 @@ export default defineComponent({
                         patch({ inputModes: next.length ? next : ['text'] })
                       }, mode === 'handwriting' ? '手写输入（App 端暂未开放作答）' : '文字输入')
                     })}
+                    {checkbox(spec.hardMax === true, (checked) => patch({
+                      hardMax: checked ? true : undefined,
+                    }), '超过最多字数时阻止继续输入（硬上限）')}
+                    {checkbox(spec.gridPaper === true, (checked) => patch({
+                      gridPaper: checked ? true : undefined,
+                    }), '使用作文格纸')}
+                    {spec.gridPaper === true
+                      ? numberField(`每行格数（${GRID_COLS_MIN}–${GRID_COLS_MAX}）`, numberValue(spec.gridCols), (v) => patch({
+                        gridCols: v.trim() ? Number(v) : undefined,
+                      }), '1')
+                      : null}
                   </div>
+                  <div class="mini-hint">超过上限默认只提醒、不截断；勾选硬上限后，会使字数超限的整次输入不写入，已超限的旧答案仍可删减。作文格纸仅用于按字计数的中文长文（每行默认 20 格），按英文词计数时不显示。</div>
                 </div>
               )
               : null}
@@ -460,8 +511,8 @@ export default defineComponent({
             {kind.value === 'match'
               ? (
                 <>
-                  {itemList('lefts', '左项 lefts')}
-                  {itemList('rights', '右项 rights')}
+                  {itemList('lefts', '左项（lefts）')}
+                  {itemList('rights', '右项（rights）')}
                   <div class="mini-hint">{'答案填 JSON，如 [{"leftId":"L1","rightId":"R1"}]；条目 id 必须与这里一致。'}</div>
                 </>
               )
@@ -470,7 +521,7 @@ export default defineComponent({
             {kind.value === 'order'
               ? (
                 <>
-                  {itemList('fragments', '片段 fragments')}
+                  {itemList('fragments', '排序片段（fragments）')}
                   <div class="mini-hint">{'答案填 JSON id 数组，如 ["F2","F1","F3"]；顺序即用户作答。'}</div>
                 </>
               )
@@ -528,7 +579,7 @@ export default defineComponent({
 
             <div class="spec-grid-row">
               <label class="spec-field">
-                <span>mode（评分方式）</span>
+                <span title="mode">评分方式</span>
                 <select
                   class="field small"
                   value={grammarMode.value}

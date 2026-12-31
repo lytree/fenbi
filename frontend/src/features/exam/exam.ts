@@ -10,7 +10,9 @@ import { reactive, ref } from 'vue'
 import type { Question } from '../../types'
 import { currentQuestions, currentSheet, openClientSet, state, toast } from '../editor/paper-store'
 import { clientApi as api, serverMode } from '../../shared/api/client-api'
-import { responseSpecOf, specItems, specObject, splitAnswerBlanks, hasScoringBasis } from '../../shared/domain/spec'
+import { responseSpecOf, specItems, specObject, splitAnswerBlanks, hasScoringBasis, isLongTextKind } from '../../shared/domain/spec'
+import { DEFAULT_PAPER_TEXT_CONFIG, paperTextConfigFrom, type PaperTextConfig } from '../../shared/domain/longText'
+import { DEFAULT_PAPER_TOOLS, paperToolsFrom, type PaperToolsConfig } from '../../shared/domain/paperTools'
 import { normKeys } from '../../shared/render/qview'
 import {
   canReveal, resolveSession, type SessionOverrides, type SessionPreset, type SessionSettings,
@@ -31,6 +33,8 @@ export interface ExamResponse {
   pairs: Record<string, string>
   /** 排序：片段 id 序列 */
   order: string[]
+  /** 卷配置允许草稿纸时按题保存的演算草稿；不计分、不进入答案 */
+  scratch?: string
 }
 
 export interface ExamResult {
@@ -136,6 +140,12 @@ export const exam = reactive({
   lastDraftPush: 0,
   questions: [] as Question[],
   answers: {} as Record<number, ExamResponse>,
+  /** 卷级字数口径与硬上限；题目显式声明优先，缺省含标点、不硬截断。 */
+  paperTextConfig: { ...DEFAULT_PAPER_TEXT_CONFIG } as PaperTextConfig,
+  /** 当前卷型（GENERAL/ENGLISH/...），用于英语专门输入等卷型默认体验。 */
+  paperProfile: '',
+  /** 卷级学习工具（草稿纸 / 计算器 / 材料布局）；未开启时不给入口。 */
+  paperTools: { ...DEFAULT_PAPER_TOOLS } as PaperToolsConfig,
   startedAt: 0,
   /** 恢复草稿后的活跃计时起点；离开页面的时间不计入用时/倒计时。 */
   activeStartedAt: 0,
@@ -169,7 +179,7 @@ export function standardBlanks(answer: string): string[][] {
 
 export function expectedBlankCount(q: Question): number {
   const spec = responseSpec(q)
-  if (spec.kind === 'longText') return 1
+  if (isLongTextKind(spec.kind)) return 1
   const declared = Number(spec.expectedCount)
   if (Number.isInteger(declared) && declared > 0) return declared
   const blanks = standardBlanks(q.answer).length
@@ -280,6 +290,9 @@ export function startExam(
   exam.recordSource = opts.recordSource ?? 0
   exam.wrongOnly = opts.wrongOnly ?? false
   exam.questions = questions
+  exam.paperTextConfig = paperTextConfigFrom(sheet?.configJson ?? sheet?.config)
+  exam.paperTools = paperToolsFrom(sheet?.configJson ?? sheet?.config)
+  exam.paperProfile = String((sheet as { profile?: string } | null)?.profile ?? '')
   exam.answers = {}
   exam.confirmed = {}
   exam.confirmedResults = {}
@@ -471,6 +484,9 @@ export function closeExam(discardDraft = true): void {
   exam.submitted = false
   exam.questions = []
   exam.answers = {}
+  exam.paperTextConfig = { ...DEFAULT_PAPER_TEXT_CONFIG }
+  exam.paperTools = { ...DEFAULT_PAPER_TOOLS }
+  exam.paperProfile = ''
   exam.confirmed = {}
   exam.confirmedResults = {}
   exam.excludedUids = []
@@ -686,6 +702,7 @@ function normalizeDraftAnswer(raw: unknown): ExamResponse {
       ? Object.fromEntries(Object.entries(src.pairs).map(([k, v]) => [k, String(v ?? '')]))
       : {},
     order: Array.isArray(src.order) ? src.order.map((x) => String(x ?? '')) : [],
+    ...(typeof src.scratch === 'string' ? { scratch: src.scratch } : {}),
   }
 }
 

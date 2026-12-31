@@ -14,6 +14,8 @@ import {
 } from '../exam/exam'
 import type { ExamResponse } from '../exam/exam'
 import { currentSheet } from '../editor/paper-store'
+import { paperTextConfigFrom } from '../../shared/domain/longText'
+import { paperToolsFrom } from '../../shared/domain/paperTools'
 import { resolveSession, type SessionOverrides, type SessionPreset } from '../exam/session'
 import type { Question } from '../../types'
 import {
@@ -87,8 +89,8 @@ function extrasKey(sessionId: string): string {
   return `${EXTRA_PREFIX}${sessionId}`
 }
 
-export function loadSessionExtras(sessionId: string): LearningSessionExtras {
-  const fallback: LearningSessionExtras = { marked: [], materialMode: 'stack', materialWidth: 42 }
+export function loadSessionExtras(sessionId: string, defaultMaterialMode: 'split' | 'stack' = 'stack'): LearningSessionExtras {
+  const fallback: LearningSessionExtras = { marked: [], materialMode: defaultMaterialMode, materialWidth: 42 }
   if (!sessionId) return fallback
   try {
     const raw = JSON.parse(webState.getItem(extrasKey(sessionId)) || 'null') as Partial<LearningSessionExtras> | null
@@ -187,6 +189,9 @@ export function startLearningExam(questions: Question[], title: string, options:
   exam.recordSource = options.recordSource ?? 0
   exam.wrongOnly = options.wrongOnly ?? false
   exam.questions = questions
+  exam.paperTextConfig = paperTextConfigFrom(sheet?.configJson ?? sheet?.config)
+  exam.paperTools = paperToolsFrom(sheet?.configJson ?? sheet?.config)
+  exam.paperProfile = String((sheet as { profile?: string } | null)?.profile ?? '')
   exam.answers = {}
   exam.confirmed = {}
   exam.confirmedResults = {}

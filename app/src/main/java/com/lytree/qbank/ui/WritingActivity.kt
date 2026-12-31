@@ -1,5 +1,7 @@
 package com.lytree.qbank.ui
 
+import com.lytree.qbank.ui.exam.EnglishInput
+import com.lytree.qbank.ui.exam.GridPaperDrawable
 import com.lytree.qbank.ui.exam.LongTextAnswer
 import com.lytree.qbank.ui.exam.LongTextRules
 import com.lytree.qbank.ui.exam.PaperTextConfig
@@ -46,6 +48,7 @@ class WritingActivity : AppCompatActivity() {
     private var number: Int = 0
     private var night: Boolean = false
     private var fontScale: Float = 1f
+    private var paperProfile: String = ""
     private var initialText: String = ""
     private var currentText: String = ""
     private var rejecting = false
@@ -66,6 +69,7 @@ class WritingActivity : AppCompatActivity() {
         number = intent.getIntExtra(EXTRA_NUMBER, 0)
         night = intent.getBooleanExtra(EXTRA_NIGHT, false)
         fontScale = intent.getFloatExtra(EXTRA_FONT_SCALE, 1f)
+        paperProfile = intent.getStringExtra(EXTRA_PAPER_PROFILE).orEmpty()
         initialText = intent.getStringExtra(EXTRA_TEXT).orEmpty()
         val restoredText = savedInstanceState?.getString(KEY_TEXT)
         restored = restoredText != null
@@ -82,6 +86,7 @@ class WritingActivity : AppCompatActivity() {
             rules = LongTextRules.forQuestion(
                 question,
                 PaperTextConfig.fromJson(intent.getStringExtra(EXTRA_PAPER_CONFIG))
+                    .copy(paperProfile = paperProfile)
             )
             bindQuestion()
         }
@@ -124,6 +129,26 @@ class WritingActivity : AppCompatActivity() {
             b.questionSummary.contentDescription = "题干摘要：$summary"
         }
         b.requirement.text = LongTextAnswer.hint(rules)
+        val english = EnglishInput.isEnglishQuestion(question, paperProfile)
+        if (english) {
+            b.writingEdit.hint = EnglishInput.writingPlaceholder()
+            b.writingEdit.inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        if (rules.gridPaper) {
+            val density = resources.displayMetrics.density
+            val grid = GridPaperDrawable(
+                rules.gridCols,
+                b.writingEdit.lineHeight.coerceAtLeast((24 * density).toInt()),
+                ContextCompat.getColor(this, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider),
+                ContextCompat.getColor(this, if (night) R.color.fb_night_note_bg else R.color.fb_note_bg)
+            )
+            b.writingEdit.background = grid
+            b.writingEdit.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                grid.updateRowHeight(b.writingEdit.lineHeight)
+            }
+        }
         b.writingEdit.setText(currentText)
         b.writingEdit.setSelection(b.writingEdit.text?.length ?: 0)
         if (!restored) {
@@ -150,7 +175,7 @@ class WritingActivity : AppCompatActivity() {
                     b.writingEdit.setText(before)
                     b.writingEdit.setSelection(minOf(start, end), maxOf(start, end))
                     rejecting = false
-                    Toast.makeText(this@WritingActivity, "已达字数上限，本次输入未写入", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@WritingActivity, "已达${rules.unit}数上限 ${rules.maxChars} ${rules.unit}，本次输入未写入；请先精简", Toast.LENGTH_SHORT).show()
                     return
                 }
                 currentText = candidate
@@ -332,6 +357,7 @@ class WritingActivity : AppCompatActivity() {
         const val EXTRA_NUMBER = "writing_number"
         const val EXTRA_NIGHT = "writing_night"
         const val EXTRA_FONT_SCALE = "writing_font_scale"
+        const val EXTRA_PAPER_PROFILE = "writing_paper_profile"
         private const val KEY_TEXT = "writing_saved_text"
         private const val DRAFT_DEBOUNCE_MS = 500L
 
@@ -345,7 +371,8 @@ class WritingActivity : AppCompatActivity() {
             paperConfigJson: String?,
             number: Int,
             night: Boolean,
-            fontScale: Float
+            fontScale: Float,
+            paperProfile: String = ""
         ): Intent = Intent(context, WritingActivity::class.java).apply {
             putExtra(EXTRA_QUESTION_ID, question.id)
             putExtra(EXTRA_RECORD_ID, recordId)
@@ -356,6 +383,7 @@ class WritingActivity : AppCompatActivity() {
             putExtra(EXTRA_NUMBER, number)
             putExtra(EXTRA_NIGHT, night)
             putExtra(EXTRA_FONT_SCALE, fontScale)
+            putExtra(EXTRA_PAPER_PROFILE, paperProfile)
         }
     }
 }

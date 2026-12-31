@@ -1,6 +1,7 @@
 package com.lytree.qbank
 
 import com.lytree.qbank.data.db.QBankDb
+import com.lytree.qbank.data.importer.DisciplineSpecValidator
 import com.lytree.qbank.data.importer.Field
 import com.lytree.qbank.data.importer.Normalizer
 import com.lytree.qbank.data.importer.RawQuestion
@@ -9,6 +10,8 @@ import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
 import com.lytree.qbank.data.model.ResponseSpec
 import com.lytree.qbank.data.model.TaskKind
+import com.lytree.qbank.ui.exam.EnglishInput
+import com.lytree.qbank.ui.exam.GridPaper
 import com.lytree.qbank.ui.exam.LongTextAnswer
 import com.lytree.qbank.ui.exam.LongTextRules
 import com.lytree.qbank.ui.exam.PaperTextConfig
@@ -126,5 +129,201 @@ class LongTextAnswerTest {
             responseJson = ResponseSpec(kind = "longText", expectedCount = 3).toJson().toString()
         )
         assertTrue(q.isLongTextAnswer())
+    }
+
+    @Test
+    fun shared_long_text_vectors_match_web() {
+        val summary = Question(
+            id = 6, type = QuestionType.SUBJECTIVE, subject = "申论",
+            responseJson = JSONObject()
+                .put("kind", "longText")
+                .put("taskKind", "summary")
+                .put("charCount", "excluding_punctuation")
+                .put("minChars", 100).put("maxChars", 300).put("recommendedChars", 250)
+                .toString()
+        )
+        val r1 = LongTextRules.forQuestion(summary)
+        val s1 = r1.status("走访，社区。")
+        assertEquals(4, s1.count)
+        assertFalse(s1.overMax)
+        assertTrue(s1.belowMin)
+        assertEquals("距最低字数还差 96 字", LongTextAnswer.warningText(r1, s1))
+        assertEquals(
+            "归纳概括：要点清楚、条理分明；不少于 100 字 · 不超过 300 字 · 建议 250 字左右；不计标点",
+            LongTextAnswer.hint(r1)
+        )
+
+        val proof = Question(
+            id = 7, type = QuestionType.SUBJECTIVE, subject = "数学",
+            responseJson = JSONObject()
+                .put("kind", "longText")
+                .put("taskKind", "proof")
+                .put("hardMax", true).put("maxChars", 4)
+                .toString()
+        )
+        val r2 = LongTextRules.forQuestion(proof)
+        val s2 = r2.status("走访社区。")
+        assertEquals(5, s2.count)
+        assertTrue(s2.overMax)
+        assertEquals("已达上限 4 字，本次输入未写入；请先精简", LongTextAnswer.warningText(r2, s2))
+        assertEquals(
+            "可输入证明步骤；也可点“手写批注”写推导过程；不超过 4 字；含标点",
+            LongTextAnswer.hint(r2)
+        )
+    }
+
+    @Test
+    fun response_spec_validator_accepts_three_end_long_text_kind_union() {
+        for (kind in listOf("longText", "handwriting", "subjective")) {
+            val spec = DisciplineSpecValidator.validateResponse("""{"version":1,"kind":"$kind"}""")
+            assertEquals(kind, spec?.kind)
+        }
+        val fillSubjective = Question(
+            id = 4, type = QuestionType.FILL,
+            responseJson = ResponseSpec(kind = "subjective").toJson().toString()
+        )
+        assertTrue(fillSubjective.isLongTextAnswer())
+        val fillHandwriting = Question(
+            id = 5, type = QuestionType.FILL,
+            responseJson = ResponseSpec(kind = "handwriting").toJson().toString()
+        )
+        assertTrue(fillHandwriting.isLongTextAnswer())
+    }
+
+    @Test
+    fun response_spec_validator_rejects_non_boolean_hard_max() {
+        val ok = DisciplineSpecValidator.validateResponse(
+            """{"version":1,"kind":"longText","maxChars":100,"hardMax":true}"""
+        )
+        assertTrue(ok != null)
+        val err = runCatching {
+            DisciplineSpecValidator.validateResponse("""{"version":1,"kind":"longText","hardMax":"yes"}""")
+        }.exceptionOrNull()
+        assertTrue(err is IllegalArgumentException)
+        assertEquals("hardMax 必须是布尔值", err?.message)
+    }
+
+    @Test
+    fun english_word_count_matches_web_vectors() {
+        assertEquals(6, LongTextAnswer.countWords("Hello world, this is a test."))
+        assertEquals(3, LongTextAnswer.countWords("don't stop well-known"))
+        assertEquals(3, LongTextAnswer.countWords("Hello 世界"))
+        assertEquals(0, LongTextAnswer.countWords("   "))
+
+        val q = Question(
+            id = 8, type = QuestionType.SUBJECTIVE, subject = "英语",
+            responseJson = JSONObject()
+                .put("kind", "longText")
+                .put("taskKind", "essay")
+                .put("countUnit", "words")
+                .put("minChars", 80).put("maxChars", 120).put("recommendedChars", 100)
+                .toString()
+        )
+        val rules = LongTextRules.forQuestion(q)
+        assertTrue(rules.countingWords)
+        assertEquals("词", rules.unit)
+        assertEquals("按英文词数", rules.basis)
+        val status = rules.status("Hello world, this is a test.")
+        assertEquals(6, status.count)
+        assertEquals(
+            "作文：围绕主题，结构完整；不少于 80 词 · 不超过 120 词 · 建议 100 词左右；按英文词数",
+            LongTextAnswer.hint(rules)
+        )
+        assertEquals("6/120 词 · 按英文词数", LongTextAnswer.progressText(rules, status))
+        assertEquals("距最低词数还差 74 词", LongTextAnswer.warningText(rules, status))
+        assertFalse(LongTextAnswer.acceptsEdit("hello world", "hello world again", rules.copy(hardMax = true, maxChars = 2)))
+    }
+
+    @Test
+    fun paper_count_unit_fills_missing_question_field_only() {
+        val q = Question(
+            id = 9, type = QuestionType.SUBJECTIVE, subject = "英语",
+            responseJson = """{"kind":"longText","maxChars":120}"""
+        )
+        val inherited = LongTextRules.forQuestion(
+            q, PaperTextConfig(countUnit = ResponseSpec.COUNT_UNIT_WORDS)
+        )
+        assertEquals(ResponseSpec.COUNT_UNIT_WORDS, inherited.countUnit)
+        val explicit = q.copy(
+            responseJson = """{"kind":"longText","maxChars":120,"countUnit":"chars"}"""
+        )
+        assertEquals(
+            ResponseSpec.COUNT_UNIT_CHARS,
+            LongTextRules.forQuestion(
+                explicit, PaperTextConfig(countUnit = ResponseSpec.COUNT_UNIT_WORDS)
+            ).countUnit
+        )
+    }
+
+    @Test
+    fun grid_paper_only_applies_to_char_counting_and_clamps_cols() {
+        val q = Question(
+            id = 10, type = QuestionType.SUBJECTIVE, subject = "语文",
+            responseJson = """{"kind":"longText","taskKind":"essay","gridPaper":true,"gridCols":25}"""
+        )
+        val rules = LongTextRules.forQuestion(q)
+        assertTrue(rules.gridPaper)
+        assertEquals(25, rules.gridCols)
+        val clamped = q.copy(responseJson = """{"kind":"longText","gridPaper":true,"gridCols":99}""")
+        assertEquals(20, LongTextRules.forQuestion(clamped).gridCols)
+        val words = q.copy(
+            responseJson = """{"kind":"longText","gridPaper":true,"countUnit":"words"}"""
+        )
+        assertFalse(LongTextRules.forQuestion(words).gridPaper)
+    }
+
+    @Test
+    fun grid_paper_layout_and_indent_match_web() {
+        assertEquals(0, GridPaper.layout("", 20).lines)
+        assertEquals(1, GridPaper.layout("第一段", 25).lines)
+        assertEquals(2, GridPaper.layout("第一段" + "字".repeat(25), 25).lines)
+        assertEquals(1.0, GridPaper.cellWidth('中'.code), 0.0)
+        assertEquals(0.5, GridPaper.cellWidth('A'.code), 0.0)
+        assertEquals(0.0, GridPaper.cellWidth(0x0301), 0.0)
+        assertEquals("　　第一段" to 2, GridPaper.insertParagraphIndent("第一段", 0))
+        val once = GridPaper.insertParagraphIndent("第一段", 0)
+        assertEquals(once, GridPaper.insertParagraphIndent(once.first, 2))
+    }
+
+    @Test
+    fun response_spec_validator_checks_count_unit_and_grid_paper_fields() {
+        assertTrue(
+            DisciplineSpecValidator.validateResponse(
+                """{"version":1,"kind":"longText","countUnit":"words","minChars":80,"maxChars":120}"""
+            ) != null
+        )
+        assertTrue(
+            DisciplineSpecValidator.validateResponse(
+                """{"version":1,"kind":"longText","gridPaper":true,"gridCols":25}"""
+            ) != null
+        )
+        val badUnit = runCatching {
+            DisciplineSpecValidator.validateResponse("""{"version":1,"kind":"longText","countUnit":"lines"}""")
+        }.exceptionOrNull()
+        assertEquals("countUnit 非法：lines", badUnit?.message)
+        val badGrid = runCatching {
+            DisciplineSpecValidator.validateResponse("""{"version":1,"kind":"longText","gridPaper":"yes"}""")
+        }.exceptionOrNull()
+        assertEquals("gridPaper 必须是布尔值", badGrid?.message)
+        val badCols = runCatching {
+            DisciplineSpecValidator.validateResponse("""{"version":1,"kind":"longText","gridCols":9}""")
+        }.exceptionOrNull()
+        assertEquals("gridCols 必须是 10–40 的整数", badCols?.message)
+    }
+
+    @Test
+    fun english_input_helpers_match_web() {
+        val q = Question(id = 11, type = QuestionType.FILL, subject = "英语")
+        assertTrue(EnglishInput.isEnglishQuestion(q, "GENERAL"))
+        assertTrue(EnglishInput.isEnglishQuestion(Question(subject = "数学"), "ENGLISH"))
+        assertFalse(EnglishInput.isEnglishQuestion(Question(subject = "语文"), "CHINESE"))
+        assertEquals("判分：不区分大小写 · 忽略标点", EnglishInput.judgeHint(null))
+        assertEquals(
+            "判分：区分大小写 · 标点参与比较",
+            EnglishInput.judgeHint(ResponseSpec(caseSensitive = true, ignorePunctuation = false))
+        )
+        assertEquals("输入英文答案", EnglishInput.blankPlaceholder(false))
+        assertEquals("输入数值（可带单位）", EnglishInput.blankPlaceholder(true))
+        assertEquals("请填写英文答案，交卷后待人工评分。", EnglishInput.writingPlaceholder())
     }
 }

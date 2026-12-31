@@ -3,7 +3,8 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import LearningExam from '../components/learning/LearningExam'
 import { closeExam, exam, responseOf, setAutoNext, autoNext, startExam } from '../features/exam/exam'
-import { blankQuestion } from '../store'
+import { blankQuestion, state } from '../store'
+import { startLearningExam } from '../features/learning/learning-session'
 import type { Question } from '../types'
 import { probeQuestionMotion } from './question-motion-probe'
 
@@ -72,6 +73,178 @@ describe('LearningExam 常驻导航与答题卡', () => {
     expect(field.attributes('aria-label')).toContain('最多 450 字')
     await field.setValue('走访社区')
     expect(w.get('.le-count').text()).toBe('4 字')
+  })
+
+  it('学习端开考从当前卷 configJson 读取字数口径与工具开关', () => {
+    closeExam(false)
+    state.sheet = 0
+    state.paper = {
+      id: 1,
+      name: '数学卷',
+      sheets: [{
+        id: 2, name: '卷一', profile: 'MATH',
+        configJson: '{"charCount":"excluding_punctuation","hardMax":true,"calculator":true,"scratch":true,"materialLayout":"split"}',
+        questions: [],
+      }],
+    }
+    try {
+      startLearningExam([question(9)], '配置测试', { preset: 'paper_exam' })
+      expect(exam.paperTextConfig).toEqual({ charCount: 'excluding_punctuation', hardMax: true, countUnit: 'chars' })
+      expect(exam.paperTools).toEqual({ calculator: true, scratch: true, materialLayout: 'split' })
+      expect(exam.paperProfile).toBe('MATH')
+    } finally {
+      state.paper = null
+    }
+  })
+
+  it('草稿纸与计算器按卷配置门控，开启后可保存草稿并本地演算', async () => {
+    closeExam(false)
+    const q = blankQuestion('subjective')
+    q.stem = '计算并写出步骤'
+    q.subject = '数学'
+    q.responseSpec = { version: 1, kind: 'longText', taskKind: 'calculation' }
+    startExam([q], '数学测试', { preset: 'paper_exam' })
+    const w = await mountExam()
+    expect(w.find('.le-scratch-toggle').exists()).toBe(false)
+    expect(w.find('.le-calc-toggle').exists()).toBe(false)
+
+    exam.paperTools = { calculator: true, scratch: true, materialLayout: 'auto' }
+    await nextTick()
+    expect(w.find('.le-scratch-toggle').exists()).toBe(true)
+    expect(w.find('.le-calc-toggle').exists()).toBe(true)
+
+    await w.get('.le-scratch-toggle').trigger('click')
+    const scratch = w.get('.le-scratch-input')
+    await scratch.setValue('12+8=20')
+    expect(exam.answers[q._uid].scratch).toBe('12+8=20')
+
+    await w.get('.le-calc-toggle').trigger('click')
+    const expr = w.get('.le-calc-expr')
+    await expr.setValue('(12+8)×3')
+    await w.get('.le-calc-key[aria-label="等于"]').trigger('click')
+    expect(w.get('.le-calc-result').text()).toBe('60')
+    await w.get('.le-calc-close').trigger('click')
+    expect(w.find('.le-calc').exists()).toBe(false)
+  })
+
+  it('多空填空提供上一空/下一空按钮并切换焦点，边界禁用', async () => {
+    closeExam(false)
+    const q = blankQuestion('fill')
+    q.stem = '补写诗文名句'
+    q.answer = '甲||乙||丙'
+    q.responseSpec = { version: 1, kind: 'blanks', expectedCount: 3, blankIds: ['b1', 'b2', 'b3'] }
+    startExam([q], '多空测试', { preset: 'paper_exam' })
+    const w = await mountExam()
+    const prev = w.get('.le-blank-prev')
+    const next = w.get('.le-blank-next')
+    const inputs = w.findAll('.le-blank input')
+    expect(inputs).toHaveLength(3)
+    expect(prev.attributes('disabled')).toBeDefined()
+    await inputs[0].trigger('focus')
+    await next.trigger('click')
+    expect(document.activeElement).toBe(inputs[1].element)
+    expect((prev.element as HTMLButtonElement).disabled).toBe(false)
+    await prev.trigger('click')
+    expect(document.activeElement).toBe(inputs[0].element)
+    await inputs[2].trigger('focus')
+    expect(next.attributes('disabled')).toBeDefined()
+  })
+
+  it('长文按学科任务显示提示、不含标点口径与硬上限拦截', async () => {
+    closeExam(false)
+    const q = blankQuestion('subjective')
+    q.stem = '概括材料要点'
+    q.responseSpec = {
+      version: 1, kind: 'longText', taskKind: 'summary',
+      charCount: 'excluding_punctuation', maxChars: 4, hardMax: true,
+    }
+    startExam([q], '写作测试', { preset: 'paper_exam' })
+    const w = await mountExam()
+    expect(w.get('.le-writing-hint').text()).toContain('归纳概括：要点清楚、条理分明')
+    expect(w.get('.le-writing-hint').text()).toContain('不计标点')
+    const field = w.get('.le-writing-limits + textarea')
+    await field.setValue('走访社区。')
+    expect(w.get('.le-count').text()).toBe('4 字')
+    expect(w.get('.le-count-basis').text()).toBe('不含标点')
+    await field.setValue('走访社区。呀')
+    expect((field.element as HTMLTextAreaElement).value).toBe('走访社区。')
+    expect(w.get('.le-count').text()).toBe('4 字')
+  })
+
+  it('英语多空输入关闭自动纠错，显示判分口径并支持回车下一空', async () => {
+    closeExam(false)
+    const q = blankQuestion('fill')
+    q.subject = '英语'
+    q.answer = 'went||has been'
+    q.responseSpec = {
+      version: 1, kind: 'blanks', expectedCount: 2, caseSensitive: true, ignorePunctuation: false,
+    }
+    startExam([q], '英语填空', { preset: 'paper_exam' })
+    const w = await mountExam()
+    const inputs = w.findAll('.le-blank input')
+    expect(inputs).toHaveLength(2)
+    expect(inputs[0].attributes('lang')).toBe('en')
+    expect(inputs[0].attributes('autocapitalize')).toBe('off')
+    expect(inputs[0].attributes('autocorrect')).toBe('off')
+    expect(inputs[0].attributes('spellcheck')).toBe('false')
+    expect(inputs[0].attributes('placeholder')).toBe('输入英文答案')
+    expect(w.get('.le-input-hint').text()).toBe('判分：区分大小写 · 标点参与比较')
+    await inputs[0].trigger('focus')
+    await inputs[0].trigger('keydown', { key: 'Enter' })
+    expect(document.activeElement).toBe(inputs[1].element)
+  })
+
+  it('英语写作按词计数，显示词数要求与按英文词数口径', async () => {
+    closeExam(false)
+    const q = blankQuestion('subjective')
+    q.subject = '英语'
+    q.stem = 'Write a short essay'
+    q.responseSpec = {
+      version: 1, kind: 'longText', taskKind: 'essay', countUnit: 'words',
+      minChars: 80, maxChars: 120, recommendedChars: 100,
+    }
+    startExam([q], '英语写作', { preset: 'paper_exam' })
+    const w = await mountExam()
+    expect(w.get('.le-writing-limits').text()).toBe('至少 80 词 · 最多 120 词 · 建议 100 词')
+    const field = w.get('.le-writing-limits + textarea')
+    expect(field.attributes('lang')).toBe('en')
+    expect(field.attributes('autocapitalize')).toBe('off')
+    expect(field.attributes('spellcheck')).toBe('false')
+    expect(field.attributes('placeholder')).toContain('英文答案')
+    await field.setValue('Hello world, this is a test.')
+    expect(w.get('.le-count').text()).toBe('6 词')
+    expect(w.get('.le-count-basis').text()).toBe('按英文词数')
+    expect(w.get('.le-writing-warning').text()).toContain('距最低词数还差 74 词')
+  })
+
+  it('作文格纸按每行格数渲染，支持段首缩进与切换普通输入', async () => {
+    closeExam(false)
+    const q = blankQuestion('subjective')
+    q.subject = '语文'
+    q.stem = '以“坚持”为题写一篇作文'
+    q.responseSpec = {
+      version: 1, kind: 'longText', taskKind: 'essay', minChars: 800, maxChars: 1000,
+      gridPaper: true, gridCols: 25,
+    }
+    startExam([q], '作文格纸测试', { preset: 'paper_exam' })
+    const w = await mountExam()
+    expect(w.get('.grid-paper-title').text()).toContain('每行 25 格')
+    const area = w.get('.grid-paper-input')
+    expect(area.attributes('style')).toContain('--grid-cols: 25')
+    expect(w.get('.grid-paper-meta').text()).toContain('已占 0 行')
+    await area.setValue('第一段')
+    expect(w.get('.grid-paper-meta').text()).toContain('已占 1 行')
+    const el = area.element as HTMLTextAreaElement
+    el.setSelectionRange(0, 0)
+    await w.get('.grid-paper-indent').trigger('click')
+    await nextTick()
+    expect(responseOf(q).text).toBe('　　第一段')
+    expect(w.get('.le-count').text()).toBe('3 字')
+    await w.get('.grid-paper-toggle').trigger('click')
+    expect(w.find('.grid-paper-input').exists()).toBe(false)
+    expect(w.find('textarea.le-textarea').exists()).toBe(true)
+    await w.get('.grid-paper-toggle').trigger('click')
+    expect(w.find('.grid-paper-input').exists()).toBe(true)
   })
 
   it('显式单题前后切换有方向动效；同题、初次加载和被动选中不触发', async () => {
