@@ -6,6 +6,20 @@
 import { GRID_COLS_DEFAULT, GRID_COLS_MAX, GRID_COLS_MIN } from './spec'
 
 export const GRID_INDENT = '\u3000\u3000'
+export const GRID_CELL_MIN = 12
+export const GRID_CELL_MAX = 24
+
+/**
+ * 每格像素：按容器宽度铺满每行 cols 格，但不小于 `GRID_CELL_MIN`。
+ * 窄屏放不下正式列数时保持原列数（格纸横向滚动），不压缩到把 40 格挤成屏幕行，
+ * 这样实际换行、格线与「已占行数」都使用同一列数。
+ */
+export function gridPaperCellSize(containerWidth: number, cols: unknown): number {
+  const width = normalizeGridCols(cols)
+  const available = Math.max(0, Math.floor(containerWidth) - 2)
+  if (available <= 0) return 16
+  return Math.max(GRID_CELL_MIN, Math.min(GRID_CELL_MAX, Math.floor(available / width)))
+}
 
 export function normalizeGridCols(value: unknown): number {
   const n = Number(value)

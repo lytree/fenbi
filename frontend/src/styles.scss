@@ -8356,18 +8356,27 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
 .le-blanks .le-input-hint { grid-column: 1 / -1; }
 
+.le-cloze-status {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
 /* 作文格纸：单元格尺寸由组件按容器宽度写入 --grid-cell，全角 1 格、ASCII 半格。 */
 .grid-paper { margin-top: 10px; min-width: 0; }
 .le-subjective .grid-paper { margin-top: 0; }
 .grid-paper-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
 .grid-paper-title { color: var(--text-secondary); font-size: 12px; }
 .grid-paper-meta { flex: 1 1 auto; color: var(--text-tertiary); font-size: 12px; }
+/* 窄屏保持正式每行格数：格纸按 cols × cell 固定宽度，在自身容器内横向滚动，不挤压列数。 */
+.grid-paper-scroll { width: 100%; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
+.grid-paper-scroll > .grid-paper-plain { width: 100%; }
 
 .grid-paper-input {
   display: block;
   box-sizing: content-box;
   width: calc(var(--grid-cols, 20) * var(--grid-cell, 16px));
-  max-width: 100%;
   height: calc(var(--grid-rows, 12) * var(--grid-cell, 16px));
   padding: 0;
   border: 0;

@@ -330,12 +330,11 @@ object Judge {
     }
 
     private fun matchesText(actual: String, accepted: String, spec: ResponseSpec?): Boolean {
-        if (spec?.caseSensitive == true) {
-            val a = if (spec.ignorePunctuation) normalizeText(actual, ignoreCase = false) else actual.trim()
-            val e = if (spec.ignorePunctuation) normalizeText(accepted, ignoreCase = false) else accepted.trim()
-            return a == e
-        }
-        return normalizeText(actual) == normalizeText(accepted)
+        // 大小写与标点两个口径独立：默认不区分大小写、忽略标点；显式 ignorePunctuation=false 时标点参与比较。
+        val ignoreCase = spec?.caseSensitive != true
+        val ignorePunctuation = spec?.ignorePunctuation != false
+        if (!ignoreCase && !ignorePunctuation) return actual.trim() == accepted.trim()
+        return normalizeText(actual, ignoreCase, ignorePunctuation) == normalizeText(accepted, ignoreCase, ignorePunctuation)
     }
 
     private fun normalizeJudge(keys: Set<String>, policy: Policy): Set<String> {
@@ -349,14 +348,14 @@ object Judge {
         }.toSet()
     }
 
-    fun normalizeText(s: String, ignoreCase: Boolean = true): String {
+    fun normalizeText(s: String, ignoreCase: Boolean = true, ignorePunctuation: Boolean = true): String {
         val sb = StringBuilder()
         for (ch in if (ignoreCase) s.lowercase() else s) {
             when {
                 ch.code in 0xFF01..0xFF5E -> sb.append((ch.code - 0xFEE0).toChar())
                 ch == '　' -> Unit
                 ch.isWhitespace() -> Unit
-                ch in "，。！？；：、,.!?;:()（）【】[]<>《》\"'“”‘’~-_—" -> Unit
+                ignorePunctuation && ch in "，。！？；：、,.!?;:()（）【】[]<>《》\"'“”‘’~-_—" -> Unit
                 else -> sb.append(ch)
             }
         }

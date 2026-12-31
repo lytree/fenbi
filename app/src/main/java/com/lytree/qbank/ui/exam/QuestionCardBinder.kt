@@ -878,7 +878,8 @@ object QuestionCardBinder {
                 inputs.add(edit)
                 val unitEdit = if (number) {
                     android.widget.EditText(ctx).apply {
-                        setText(initialUnit.ifBlank { fixedUnit })
+                        // 不代填单位：即使题干给了标准单位也只作提示，作答留空，避免可选单位题被悄悄带上单位提交。
+                        setText(initialUnit)
                         hint = fixedUnit.ifBlank { "单位" }
                         minHeight = (48 * density).toInt()
                         minWidth = (44 * density).toInt()

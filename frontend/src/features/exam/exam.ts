@@ -257,6 +257,33 @@ export function isAnswered(q: Question, resp: ExamResponse): boolean {
   return resp.text.trim().length > 0
 }
 
+/* ------------------------------------------------------------------ 完形填空 */
+
+/** 完形填空在库里仍是 `fill`，靠 `responseSpec.cloze:true` 保留题型标识。 */
+export function isClozeQuestion(q: Question): boolean {
+  return responseSpec(q).cloze === true
+}
+
+export type ClozeProgress = 'unanswered' | 'partial' | 'complete'
+
+/** 完形进度：未答 / 部分完成 / 全部完成（按标准空数判定）。 */
+export function clozeProgress(q: Question, resp: ExamResponse): ClozeProgress {
+  const blanks = fillResponseBlanks(resp)
+  const total = Math.max(1, expectedBlankCount(q))
+  const filled = blanks.slice(0, total).filter((x) => x.trim()).length
+  if (filled <= 0) return 'unanswered'
+  return filled >= total ? 'complete' : 'partial'
+}
+
+/** 完形状态文案；所有空格填完也只在整卷交卷后判分与展示答案。 */
+export function clozeStatusText(q: Question, resp: ExamResponse): string {
+  const blanks = fillResponseBlanks(resp)
+  const total = Math.max(1, expectedBlankCount(q))
+  const filled = blanks.slice(0, total).filter((x) => x.trim()).length
+  const label = filled <= 0 ? '未答' : filled >= total ? '全部完成' : '部分完成'
+  return `完形填空：${label}（${filled}/${total} 空）· 整卷交卷后统一判分`
+}
+
 /* ------------------------------------------------------------------ 启动 / 结束 */
 
 function labelOf(q: Question, index: number): string {
@@ -516,16 +543,19 @@ export function batchStartIndex(q: Question): number {
 
 export function batchQuestions(q: Question): Question[] {
   const start = batchStartIndex(q)
+  // 完形填空只能整卷交卷后判分，不参与分组确认/锁定。
   return activeExamQuestions().slice(start, start + exam.batchSize)
+    .filter((item) => !isClozeQuestion(item))
 }
 
 export function isBatchLast(q: Question): boolean {
   const group = batchQuestions(q)
-  return group[group.length - 1]?._uid === q._uid
+  return group.length > 0 && group[group.length - 1]?._uid === q._uid
 }
 
 export function isBatchConfirmed(q: Question): boolean {
-  return batchQuestions(q).every((item) => !!exam.confirmed[item._uid])
+  const group = batchQuestions(q)
+  return group.length > 0 && group.every((item) => !!exam.confirmed[item._uid])
 }
 
 /** 整组确认：未作答也允许，与交卷前确认空题一致；结果只作为练习反馈。 */
@@ -548,9 +578,10 @@ export function slashQuestion(q: Question): void {
   if (!exam.excludedUids.includes(q._uid)) exam.excludedUids.push(q._uid)
 }
 
-/** 是否还要显示「确认本题」；考试和背题都没有这个动作。 */
+/** 是否还要显示「确认本题」；考试、背题与完形填空都没有这个动作。 */
 export function needsQuestionConfirmation(q: Question): boolean {
   if (exam.settings.mode === 'exam' || exam.settings.mode === 'recite') return false
+  if (isClozeQuestion(q)) return false
   if (exam.confirmed[q._uid]) return false
   if (exam.batchMode) return false
   return exam.settings.confirmEachQuestion || (isImmediateReveal() && !isAutoJudgedChoice(q))
@@ -563,10 +594,11 @@ export function needsBatchConfirmation(q: Question): boolean {
   return isBatchLast(q)
 }
 
-/** 当前题是否可显示答案/解析。即时模式也必须先作答或确认，不能直接泄题。 */
+/** 当前题是否可显示答案/解析。即时模式也必须先作答或确认，不能直接泄题；完形填空交卷前不揭示。 */
 export function canShowAnswer(q: Question): boolean {
   if (exam.settings.mode === 'exam') return false
   if (exam.settings.mode === 'recite') return true
+  if (isClozeQuestion(q)) return exam.submitted
   if (isImmediateReveal()) return !!exam.confirmed[q._uid]
   return canReveal(exam.settings, !!exam.confirmed[q._uid])
 }
@@ -900,26 +932,30 @@ const normalizeJudgeKey = (key: string): string => {
   }
 }
 
-function normalizeText(raw: string, ignoreCase = true): string {
+/**
+ * 文本归一：全角转半角、去空白；`ignorePunctuation` 时再去标点。
+ * 大小写与标点两个口径互不影响：不区分大小写但保留标点时只做大写折叠。
+ */
+function normalizeText(raw: string, ignoreCase = true, ignorePunctuation = true): string {
   let out = ''
   const s = ignoreCase ? raw.toLowerCase() : raw
   for (const ch of s) {
     const code = ch.codePointAt(0) ?? 0
     if (code >= 0xff01 && code <= 0xff5e) out += String.fromCharCode(code - 0xfee0)
     else if (ch === '\u3000' || /\s/.test(ch)) continue
-    else if ('，。！？；：、,.!?;:()（）【】[]<>《》"\'“”‘’~-_—'.includes(ch)) continue
+    else if (ignorePunctuation && '，。！？；：、,.!?;:()（）【】[]<>《》"\'“”‘’~-_—'.includes(ch)) continue
     else out += ch
   }
   return out
 }
 
 function matchesText(actual: string, accepted: string, spec: Record<string, unknown>): boolean {
-  if (spec.caseSensitive === true) {
-    const a = spec.ignorePunctuation ? normalizeText(actual, false) : actual.trim()
-    const e = spec.ignorePunctuation ? normalizeText(accepted, false) : accepted.trim()
-    return a === e
-  }
-  return normalizeText(actual) === normalizeText(accepted)
+  const ignoreCase = spec.caseSensitive !== true
+  // 默认忽略标点；只有显式 ignorePunctuation:false 才让标点参与比较。
+  const ignorePunctuation = spec.ignorePunctuation !== false
+  if (!ignoreCase && !ignorePunctuation) return actual.trim() === accepted.trim()
+  return normalizeText(actual, ignoreCase, ignorePunctuation)
+    === normalizeText(accepted, ignoreCase, ignorePunctuation)
 }
 
 interface ParsedNumber { value: number; unit: string }
@@ -963,8 +999,11 @@ function unitMatches(actual: string, spec: Record<string, unknown>): boolean {
   const normalizeUnit = (raw: string) => raw.replace(/[\u3000]/g, ' ').trim().toLowerCase().replace(/\s+/g, '')
   const expected = normalizeUnit(String(spec.unit ?? ''))
   if (!expected) return !actual.trim() || spec.unitRequired !== true
+  const mine = normalizeUnit(actual)
+  // 可选单位允许省略；必填单位缺单位即不匹配；错误单位两种模式都拒绝。
+  if (!mine) return spec.unitRequired !== true
   const aliases = specObject(spec.unitAliases) ?? {}
-  const mapped = normalizeUnit(String(aliases[normalizeUnit(actual)] ?? actual))
+  const mapped = normalizeUnit(String(aliases[mine] ?? actual))
   return mapped === expected
 }
 

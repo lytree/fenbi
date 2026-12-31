@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { exam, expectedBlankCount, matchItems, orderItems, displayOrder, fillAnswerText, responseSpec, type ExamResponse } from '../../features/exam/exam'
+import { clozeStatusText, exam, expectedBlankCount, isClozeQuestion, matchItems, orderItems, displayOrder, fillAnswerText, responseSpec, type ExamResponse } from '../../features/exam/exam'
 import { renderInline } from '../../shared/render/markdown'
 import { toast } from '../../features/editor/paper-store'
 import type { Question } from '../../types'
@@ -10,6 +10,7 @@ import {
 import {
   englishBlankPlaceholder, englishInputAttrs, englishJudgeHint, englishWritingPlaceholder, isEnglishQuestion,
 } from '../../shared/domain/englishInput'
+import { numberInputPlaceholder } from '../../shared/domain/numberInput'
 import { isLongTextKind } from '../../shared/domain/spec'
 import GridPaperTextarea from './GridPaperTextarea'
 
@@ -214,6 +215,7 @@ export function useAnswerBlock(
     }
     const english = isEnglishQuestion(q, exam.paperProfile)
     const judgeHint = english ? englishJudgeHint(spec) : ''
+    const clozeStatus = isClozeQuestion(q) && !exam.submitted ? clozeStatusText(q, r) : ''
     if (count <= 1) {
       return (
         <>
@@ -224,10 +226,11 @@ export function useAnswerBlock(
             inputmode={numeric ? 'decimal' : undefined}
             value={r.blanks[0] ?? ''}
             disabled={locked(q)}
-            placeholder={numeric ? '输入数值（可带单位）' : english ? englishBlankPlaceholder(numeric) : '输入答案'}
+            placeholder={numeric ? numberInputPlaceholder(spec) : english ? englishBlankPlaceholder(numeric) : '输入答案'}
             onInput={(e) => setBlank(q, 0, (e.target as HTMLInputElement).value)}
           />
           {english && judgeHint ? <div class="exam-input-hint">{judgeHint}</div> : null}
+          {clozeStatus ? <div class="le-cloze-status" role="status">{clozeStatus}</div> : null}
         </>
       )
     }
@@ -247,7 +250,7 @@ export function useAnswerBlock(
               value={r.blanks[i] ?? ''}
               disabled={locked(q)}
               aria-label={`第 ${i + 1} 空答案`}
-              placeholder={numeric ? '输入数值（可带单位）' : english ? englishBlankPlaceholder(numeric) : ''}
+              placeholder={numeric ? numberInputPlaceholder(spec) : english ? englishBlankPlaceholder(numeric) : ''}
               ref={(el: HTMLInputElement | null) => setBlankRef(q, i, el)}
               onFocus={() => { blankFocus.value = { ...blankFocus.value, [q._uid]: i } }}
               onKeydown={(e) => {
@@ -270,6 +273,7 @@ export function useAnswerBlock(
           }}>继续显示空格（已显示 {r.blanks.length} / {count}）</button>
         )}
         {english && judgeHint ? <div class="exam-input-hint">{judgeHint}</div> : null}
+        {clozeStatus ? <div class="le-cloze-status" role="status">{clozeStatus}</div> : null}
       </div>
     )
   }

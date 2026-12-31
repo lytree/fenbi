@@ -37,8 +37,8 @@ internal static partial class AnswerText
         return result;
     }
 
-    /// <summary>去空白、全角转半角并移除既有标点；默认同时忽略大小写。</summary>
-    public static string NormalizeText(string? raw, bool ignoreCase = true)
+    /// <summary>去空白、全角转半角；`ignorePunctuation` 时再移除标点，大小写口径互不影响。</summary>
+    public static string NormalizeText(string? raw, bool ignoreCase = true, bool ignorePunctuation = true)
     {
         if (string.IsNullOrEmpty(raw)) return "";
         var sb = new StringBuilder(raw.Length);
@@ -54,7 +54,7 @@ internal static partial class AnswerText
             {
                 continue;
             }
-            else if ("，。！？；：、,.!?;:()（）【】[]<>《》\"'“”‘’~-_—".Contains(ch))
+            else if (ignorePunctuation && "，。！？；：、,.!?;:()（）【】[]<>《》\"'“”‘’~-_—".Contains(ch))
             {
                 continue;
             }
@@ -69,17 +69,12 @@ internal static partial class AnswerText
     public static bool MatchesText(
         string actual, string accepted, ResponseSpecData? spec)
     {
-        if (spec?.CaseSensitive == true)
-        {
-            var a = spec.IgnorePunctuation
-                ? NormalizeText(actual, false)
-                : actual.Trim();
-            var e = spec.IgnorePunctuation
-                ? NormalizeText(accepted, false)
-                : accepted.Trim();
-            return a == e;
-        }
-        return NormalizeText(actual) == NormalizeText(accepted);
+        // 大小写与标点两个口径独立：默认不区分大小写、忽略标点；显式 IgnorePunctuation=false 时标点参与比较。
+        var ignoreCase = spec?.CaseSensitive != true;
+        var ignorePunctuation = spec?.IgnorePunctuation != false;
+        if (!ignoreCase && !ignorePunctuation) return actual.Trim() == accepted.Trim();
+        return NormalizeText(actual, ignoreCase, ignorePunctuation)
+            == NormalizeText(accepted, ignoreCase, ignorePunctuation);
     }
 
     public static List<List<string>> SplitStandardBlanks(string raw)
@@ -241,6 +236,9 @@ internal static partial class AnswerText
         {
             return actual.Length == 0 || !spec.UnitRequired;
         }
+
+        // 可选单位允许省略；必填单位缺单位即不匹配；错误单位两种模式都拒绝。
+        if (NormalizeUnit(actual).Length == 0) return !spec.UnitRequired;
 
         var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var pair in spec.UnitAliases)

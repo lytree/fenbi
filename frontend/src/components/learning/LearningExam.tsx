@@ -5,8 +5,8 @@ import {
 } from 'vue'
 import type { PropType, VNode } from 'vue'
 import {
-  activeExamQuestions, autoNext, canShowAnswer, confirmQuestion, currentExamElapsedSec, exam,
-  expectedBlankCount, isAnswered as isTextAnswered, isAutoJudgedChoice, judgeChoiceImmediately, markExamPosition,
+  activeExamQuestions, autoNext, canShowAnswer, clozeStatusText, confirmQuestion, currentExamElapsedSec, exam,
+  expectedBlankCount, isAnswered as isTextAnswered, isAutoJudgedChoice, isClozeQuestion, judgeChoiceImmediately, markExamPosition,
   matchItems, needsQuestionConfirmation, orderItems, displayOrder, fillAnswerText, persistExamDraft, responseOf, responseSpec,
   setAutoNext,
 } from '../../features/exam/exam'
@@ -21,6 +21,7 @@ import {
 import {
   englishBlankPlaceholder, englishInputAttrs, englishJudgeHint, englishWritingPlaceholder, isEnglishQuestion,
 } from '../../shared/domain/englishInput'
+import { numberInputPlaceholder } from '../../shared/domain/numberInput'
 import GridPaperTextarea from '../exam/GridPaperTextarea'
 import { renderInline, renderMaterial, renderStem } from '../../shared/render/markdown'
 import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml, questionLabel, hasChoiceOptions } from '../../shared/render/qview'
@@ -707,7 +708,7 @@ export default defineComponent({
                   enterkeyhint={count > 1 ? (i < count - 1 ? 'next' : 'done') : undefined}
                   aria-label={count > 1 ? `第 ${i + 1} 空答案` : '填空答案'}
                   placeholder={numeric
-                    ? '输入数值（可带单位）'
+                    ? numberInputPlaceholder(spec)
                     : english ? englishBlankPlaceholder(numeric) : '输入答案'}
                   ref={(el: HTMLInputElement | null) => setBlankRef(q, i, el)}
                   onFocus={() => { blankFocus.value = { ...blankFocus.value, [q._uid]: i } }}
@@ -991,6 +992,9 @@ export default defineComponent({
                 </div>
                 <div class="le-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'} onClick={e=>{const img=(e.target as HTMLElement).closest('img'); if(img?.getAttribute('src')){zoomReturnFocus.value=document.activeElement instanceof HTMLElement?document.activeElement:null;zoomSrc.value=img.getAttribute('src')??'';void nextTick(()=>zoomClose.value?.focus())}}}></div>
                 {h('div',{style:{display:'contents'}},!((exam.submitted || canShowAnswer(q)) && hasChoiceOptions(q.type))?[h(AnswerInput,{q})]:[])}
+                {isClozeQuestion(q) && !exam.submitted
+                  ? <div class="le-cloze-status" role="status">{clozeStatusText(q, responseOf(q))}</div>
+                  : null}
                 {exam.paperTools.scratch && scratchOpenUid.value === q._uid ? h(ScratchPad, { q }) : null}
                 {q.note ? <div class="le-note"><b>我的笔记</b><p>{q.note}</p></div> : null}
                 {!exam.submitted && !(privatePractice()&&q.type==='subjective') && needsQuestionConfirmation(q)
