@@ -56,3 +56,36 @@
 - 复用 PreviewPane、paperRows、PaperDock 和现有题面渲染（材料、Markdown、公式、图片及各题型）。默认单栏，允许切换材料分屏；章节、题号顺序与真实学习卷保持一致，隐藏题不显示并提示数量。题号导航只影响预览内部焦点及滚动；不产生作答或评分记录。
 - 已发布卷可通过「正式版」独立新标签打开原 FullView 路由及 A4 打印/PDF；未发布卷不出现该链接。草稿预览不发发布或导出请求。返回编辑器、Esc、主题切换及触屏操作沿用现有组件；Esc 先关闭题号板，编辑快捷键在全屏预览期间隔离。
 - 验收：隔离合成数据的实际 Edge 13/13（1440×900 深浅主题、390×844 触屏、12 题中 1 题隐藏、共享材料一次、单栏/分屏、题号滚动、快捷键隔离、Esc 返回焦点、草稿与编辑状态不变、零外部请求/JS 异常/预览写入）。Web 专项 81/81，末次修订复验 59/59，全量 835 passed / 1 既有 skipped（122 文件通过），TypeScript、样式守护和 Vite 生产构建通过。仅 Web 本地工作树修改，不依赖新组件库；未经授权不提交、不推送、不热部署正式服务。
+
+## 2026-12-29：Android 无卡片选项统一
+
+- 普通作答、左右分屏和解析均复用现有 QuestionCardBinder 与 item_option.xml：整行透明，只保留按压水波纹；字母徽标为空心、当前主题实心蓝、正确实心绿、错误实心红。多选保留圆角方形与单选/判断区分。正文与背景不随选择或判分改变，已有长按排除和 TalkBack 状态不变。
+- 私有混合卷客观题迁移到同一个 ItemOptionBinding、共用行尺寸、判断题显示标记及徽标状态渲染，不再使用 MaterialButton 卡片；保留冻结的 A/B/C 或 T/F 原键、同步/持久化/原稿/交卷门控与禁用状态。
+- Android 采用参考稿专用徽标色：浅色 #087B69 / #C13E4E，深色 #286E61 / #A03E49，结果白字；保留更高对比度的原 Android 空心边线。只变徽标，不改变摘要、图表和全局语义令牌。
+- 当前 JVM 专项 17/17（PracticeLayoutTest 11、PrivateObjectiveOptionsTest 2、PrivateMixedPracticeRulesTest 2、LearningPaletteTest 2），AndroidTest Kotlin 编译通过。原生混合卷仪器测试选择器改为稳定的原始 key 和 isSelected，而不依赖旧显示文字；尚未重跑实际 MuMu1 流程。无正式数据或 8787 变更，不安装 APK、不发布。
+
+### 同步学习 Web 与桌面学习壳
+
+- 作答选项、即时解析与报告复盘使用统一的无卡片选项样式：34px 字母徽标、最小 44px 行、整行点击及键盘焦点不变；多选方角、判断勾叉。正确/错误只改变实心标记，不为正文和行底染色，删除重复的右侧提示文字并保留读屏标签。固定打印、编辑和非选择题业务逻辑不改。
+- 原生与 Web 使用同一徽标结果色（浅色 #087B69/#C13E4E，深色 #286E61/#A03E49），保留原 Android 高对比描边 #76767F/#8D8D96，Web 新徽标同步使用。对比度回归不更改全局成功、错误语义色。
+- Android 完整 JVM 511 项、Debug 构建及 AndroidTest Kotlin 编译通过（本轮先于试卷目录变更）；Web 选项相关专项 61/61、TypeScript 与双端硬编码守卫通过。实际 Edge 以隔离合成作答/解析数据验证 1440px、390px 与双主题共 8/8，透明行底、正误填充、正文、尺寸、读屏属性均正确，零 JS 异常、无外部网络。未运行真实 MuMu1 联合链路。
+
+### v1.12.4 练习试卷目录（参考图）
+
+- 原生 PaperTreeAdapter 和学习 Web LearningLibrary 继续显示原套卷及试卷层级，使用统一表面上的平铺行、独立圆形展开图标、标题下五段弧形进度及真实数字。保留筛选、下载、继续、练习/模考、报告、展开结构等原有功能；不新建题库、目录或数据。
+- Android 保留原「已练」记录来源与本地可用题数规则；Web 单卷标识最近作答，套卷仅在完整及可比较的记录范围内显示最近作答汇总；缺失或不完整的数据不造数，已确认无记录才显示零进度。五段弧仅表示真实比例，不代表推断掌握等级。
+- Android 目录专项 7/7，最终完整 JVM 511/511（118 suites、0 失败/错误/跳过）、Debug 构建和 AndroidTest Kotlin 编译通过。Web 目录专项 24/24、TypeScript 和硬编码守卫通过；实际 Edge 合成题库 390/1440 × 双主题 4/4，验证目录折叠、缩进、搜索、进度与继续入口、无横溢及异常、零外部/业务请求。MuMu1 真实设备验收仍待后续，未操作 MuMu0、未部署正式 8787。
+
+- v1.12.4 最终 Web 全量：846 passed / 1 既有 skipped，123 文件通过，1 个跳过。最终 Web TypeScript / 双端硬编码守卫与 Vite 独立输出构建通过；两端合成 Edge 选项 8/8、目录 4/4。Android 最终 511/511、Debug 构建、本轮 AndroidTest Kotlin 编译均通过；新版本正式发布由 GitHub Release 流水线验证，未直接替换本机正式服务。
+
+
+## 2026-12-30 05:30 任务二 · 第一阶段
+
+基线 V1.X 2e625b5，独立本地分支 qa/v1x-380-109。仅改仪器测试和验收记录，保留 v1.12.4 正式版本。本节所有路径相对项目根目录，原始证据在本机 .screenshots/qa380/。
+
+- CI #380 两处失败在全新 Android 14 API 34 x86_64 Pixel 4 AVD 复现，qa380-before.txt 为 2/2 失败。分屏深色正确徽标实际 #286E61，原断言 #9AD5AC。记录分页在启动时断言 nav_records，尚未进入记录页。149d535 将正确、错误徽标改验 #286E61、#A03E49 和白字，保留透明行、正文、材料和滚动检查。分页经底栏进入学习，点击 segRecords，等待 RecordAdapter，核验首批 20 条和尾行，再滑动追加，合成时间固定当日中午。未改试卷首屏和业务分页。
+- 两类定向 API 34 5/5（qa380-target.txt）。MuMuManager 确认 index 1、is_main=false、Fenbi-QA-AutoAdvance、127.0.0.1:16416。隔离副本仅调整 applicationId 为 com.lytree.qbank.qa380，MuMu1 Android 15 两类 5/5（mumu1.json、mumu1.txt）。已关闭本轮启动的 MuMu1，未操作 MuMu0。独立 API 34 视觉测试另跑 2/2（visual.txt）。
+- Pixel 4 直接运行仪器时，首轮百题切换 P95 522 ms，单独复跑 269 ms，后续全量 251、468 ms。两次超出 300 ms，未放宽门槛。第二轮另复现 DraftStrictModeTest 在已保存单题模式下等待多题顶部交卷按钮超时。7b3e76b 显式启用多题，结束恢复原偏好，原 5000 字及交卷断言保留。单测 1/1，browse-before.txt 与 browse-after.txt 均为 false。
+- 最终在全新 Pixel 5 API 34 default x86_64，1080×2340、关闭动画，单设备运行 gradlew.bat --offline --no-daemon --stacktrace connectedDebugAndroidTest，3m27s 成功。TEST-fenbiQA380Pixel5(AVD) - 14-_app-.xml 按类名和方法去重 148 项，82 通过、66 原有条件跳过、0 失败、0 错误。目标两类及草稿共 6 项无跳过。按 XML 计数，Gradle 控制台显示 214。pixel5-runner.log 百题 P50 83 ms、P95 265 ms、最大 545 ms，strictViolations=0。先前性能波动仍需跟踪，未重跑远程 CI。
+- Edge 工程组件学习选项 8/8、目录 4/4，390 和 1440 双主题，详见 qa380-edge.txt、qa380-catalog.txt。附加截图库运行一次在选中等待处失败，增加截图脚本等待后复测 8/8（actual-badge.log、actual-badge2.log）。未改工程业务和原测试脚本。
+- [109 个唯一 ID 与源码入口、逐页证据和局部像素差值](64-fenbi-109.md)。完整同条件整页通过 0、确认待修 0、未实测 109。设计双主题 218 张，实际 Android 19 张、Edge 组件 12 张及徽标裁图 12 张。现有数据只支持局部结论。仍需统一题目、尺寸、主题、字号和 DPI，补全真实业务导航、WebView2、Win32 WPS/Office、管理端和逐页差分。未触碰正式 8787、正式数据库、付费 AI 或模板增量。

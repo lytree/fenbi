@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   选项行（全站唯一的选项版式）：圆形徽标 + 单列正文。
-  · 徽标 32dp（平板 46dp），字母 15sp，未选浅蓝灰描边
+  · 徽标 34dp（平板 40dp），字母 15sp，未选浅灰描边；选中蓝 / 判对绿 / 判错红为实心圆
+  · 选项行不铺卡片底色，直接落在页面底上；右侧不再显示「你的答案 / 正确」标签
   · 正文 16sp 次级色，行距 5dp；徽标与文字块上下居中（多行时圈落在文字块中间）
   · 正文下面可以带图：图形推理那种「四个选项就是四张图」的题，
     图片由 QuestionCardBinder.bindOptionBody 塞进 optionMedia（默认隐藏，纯文字选项没有额外开销）
@@ -57,17 +58,6 @@
             android:visibility="gone"
             tools:visibility="visible" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/tvRevealState"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/fb_space_4"
-        android:singleLine="true"
-        android:includeFontPadding="false"
-        android:textSize="@dimen/fb_text_tag"
-        android:importantForAccessibility="no"
-        android:visibility="gone" />
 
     <!-- 长按划掉（排除法）后的叉号：默认隐藏，见 QuestionCardBinder.applyCrossState。
          放在正文右侧而不是左上角——选项是多行时右上角会顶着一行字，右边留白处最不抢视线；

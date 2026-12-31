@@ -10,6 +10,7 @@ import android.widget.TextView
 import android.widget.ImageView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -56,6 +57,8 @@ class PaperListFragment : Fragment(), Refreshable {
 
     /** 收起的组 id（存本地，切 Tab / 重进 App 都保持） */
     private val collapsed = HashSet<Long>()
+    private val searchCollapsed = HashSet<Long>()
+    private val activeFolds get() = if (binding.catalogSearch.text.isBlank()) collapsed else searchCollapsed
 
     /** 展开了层级的试卷 id（存本地）：层级是懒加载的，只有展开过的卷才会去读题 */
     private val expandedPapers = HashSet<Long>()
@@ -69,7 +72,9 @@ class PaperListFragment : Fragment(), Refreshable {
     private var local = true
     private var restoredList: android.os.Parcelable? = null
     private var fullSets: Map<Long, PaperSet> = emptyMap()
-    private var catalogGids: Set<String>? = null
+    private var remoteTypes: Map<String, CatalogType?>? = null
+    private val catalogGids get() = remoteTypes?.keys
+    private var selectedType = CatalogType.ALL
     private var localRoots: List<PaperSet> = emptyList()
     private var remoteRoots: List<PaperSet> = emptyList()
     private val roots get() = if (local) localRoots else remoteRoots
@@ -107,6 +112,37 @@ class PaperListFragment : Fragment(), Refreshable {
         savedInstanceState?.getInt("v4_filter",R.id.filterAll)?.let { binding.studyFilter.check(it) }
         binding.titleBar.usePageTitleStyle()
         binding.studyFilter.setOnCheckedChangeListener { _, _ -> render() }
+        selectedType = CatalogType.entries.firstOrNull { it.name == savedInstanceState?.getString("catalog_type") }
+            ?: CatalogType.ALL
+        adapter.typeOf = { paper ->
+            if (local) catalogType(paper.questionCount, paper.subjectiveCount) else remoteTypes?.get(paper.gid)
+        }
+        binding.catalogType.text = selectedType.label
+        binding.catalogType.setOnClickListener { anchor ->
+            android.widget.PopupMenu(requireContext(), anchor).apply {
+                CatalogType.entries.forEach { menu.add(0, it.ordinal, it.ordinal, it.label) }
+                setOnMenuItemClickListener {
+                    selectedType = CatalogType.entries[it.itemId]
+                    binding.catalogType.text = selectedType.label
+                    render()
+                    binding.list.scrollToPosition(0)
+                    true
+                }
+                show()
+            }
+        }
+        binding.catalogSearch.doAfterTextChanged {
+            searchCollapsed.clear()
+            render()
+            binding.list.scrollToPosition(0)
+        }
+        binding.catalogSearch.setOnEditorActionListener { field, action, _ ->
+            if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return@setOnEditorActionListener false
+            field.clearFocus()
+            androidx.core.view.WindowCompat.getInsetsController(requireActivity().window, field)
+                .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+            true
+        }
         binding.titleBar.setTitle("练习")
         archiveAction = binding.titleBar.addTextAction(getString(R.string.action_archive)) {
             if (selecting) exitSelection() else showArchivedSets()
@@ -171,18 +207,18 @@ class PaperListFragment : Fragment(), Refreshable {
         updateSource()
         viewLifecycleOwner.lifecycleScope.launch {
             // null = 这次目录没拉到（离线 / 服务端出错），保留本地旧数据
-            val gids = withContext(Dispatchers.IO) {
+            val types = withContext(Dispatchers.IO) {
                 runCatching {
                     val catalog = CloudSync.pullCatalog(session)
                     db.applyCatalog(catalog)
-                    catalog.flatMap { it.papers }.mapTo(HashSet()) { it.gid }
+                    catalog.flatMap { it.papers }.associate { it.gid to catalogType(it.questionCount, it.subjectiveCount) }
                 }.getOrNull()
             }
             // 目录里可能只是「组的次序变了」而没有卷增删，所以只要落库成功就重排一次，
             // 不能只看新增/更新的卷数——否则编辑器里拖过的次序要等下次进页面才生效。
             catalogLoading = false
-            if (gids != null && _binding != null) {
-                catalogGids = gids
+            if (types != null && _binding != null) {
+                remoteTypes = types
                 refresh()
             } else {
                 if (_binding != null) {
@@ -592,8 +628,8 @@ class PaperListFragment : Fragment(), Refreshable {
 
     private fun toggle(set: PaperSet, fold: Boolean) {
         val key = adapter.keyOf(set)
-        if (fold) collapsed.add(key) else collapsed.remove(key)
-        saveCollapsed()
+        if (fold) activeFolds.add(key) else activeFolds.remove(key)
+        if (activeFolds === collapsed) saveCollapsed()
         // 折叠只是重排节点，不必回库再读一遍
         render()
     }
@@ -623,6 +659,7 @@ class PaperListFragment : Fragment(), Refreshable {
             "改来源卷种（${paper.sourceKind.label}）",
             "改考试年份（${paper.examYear.ifBlank { "未填" }}）",
             "改考试地区（${paper.examRegion.ifBlank { "未填" }}）",
+            if (paper.isLocallyUsable) "试卷详情 · 按题型预览" else "下载后预览试卷",
         ) + if(privateAvailable) arrayOf("纸质答卷练习（不限时）") else emptyArray()
         FbDialog.list(requireContext(), title = paper.name, items = actions) { index ->
             when (index) {
@@ -654,7 +691,12 @@ class PaperListFragment : Fragment(), Refreshable {
                     multiline = false,
                     onOk = { text -> updatePaperMeta(paper.id, examRegion = text) },
                 )
-                7 -> if(privateAvailable) startActivity(Intent(requireContext(),PrivatePaperPracticeActivity::class.java).putExtra(PrivatePaperPracticeActivity.PAPER,paper.id))
+                7 -> if (!paper.isLocallyUsable) promptDownload(paper) else startActivity(
+                    Intent(requireContext(), PaperDetailActivity::class.java)
+                        .putExtra(PaperDetailActivity.EXTRA_PAPER_ID, paper.id)
+                        .putExtra(PaperDetailActivity.EXTRA_PAPER_NAME, paper.name)
+                )
+                8 -> if(privateAvailable) startActivity(Intent(requireContext(),PrivatePaperPracticeActivity::class.java).putExtra(PrivatePaperPracticeActivity.PAPER,paper.id))
             }
         }
     }
@@ -1017,9 +1059,11 @@ class PaperListFragment : Fragment(), Refreshable {
     private fun render() {
         if (_binding == null) return
         val filter = binding.studyFilter.checkedRadioButtonId
-        fun matching(set: PaperSet): PaperSet? {
-            val children = set.children.mapNotNull(::matching)
-            val papers = set.papers.filter { paper ->
+        val query = binding.catalogSearch.text.toString().trim()
+        val filtering = selectedType != CatalogType.ALL || (filter != R.id.filterAll && filter != View.NO_ID)
+        val shown = if (!filtering && query.isEmpty()) roots else
+            filterPaperCatalog(roots, query) { paper ->
+                if (selectedType != CatalogType.ALL && adapter.typeOf(paper) != selectedType) return@filterPaperCatalog false
                 val record = adapter.progress[paper.id to ""]
                 when (filter) {
                     R.id.filterActive -> record?.isOngoing == true
@@ -1028,17 +1072,29 @@ class PaperListFragment : Fragment(), Refreshable {
                     else -> true
                 }
             }
-            if (children.isEmpty() && papers.isEmpty()) return null
-            return set.copy(papers = papers, children = children)
+        val keys = mutableSetOf<Long>()
+        fun collect(set: PaperSet) {
+            keys.add(adapter.keyOf(set))
+            set.children.forEach(::collect)
         }
-        val filtering = filter != R.id.filterAll && filter != View.NO_ID
-        val shown = if (filtering) roots.mapNotNull(::matching) else roots
+        shown.forEach(::collect)
+        val expand = keys.any { it in activeFolds }
+        binding.catalogToggle.visibility = if (keys.isEmpty()) View.GONE else View.VISIBLE
+        binding.catalogToggle.text = if (expand) "全部展开" else "全部收起"
+        binding.catalogToggle.setOnClickListener {
+            if (expand) activeFolds.removeAll(keys) else activeFolds.addAll(keys)
+            if (activeFolds === collapsed) saveCollapsed()
+            render()
+        }
         binding.emptyBox.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
-        if (roots.isNotEmpty() && shown.isEmpty()) binding.empty.text = "当前筛选下暂无试卷"
+        if (roots.isNotEmpty() && shown.isEmpty()) {
+            binding.empty.text = "当前筛选下暂无试卷"
+            binding.emptyAction.visibility = View.GONE
+        }
         adapter.submit(
             sets = shown,
             fullSets = if (local) fullSets else emptyMap(),
-            collapsed = collapsed,
+            collapsed = activeFolds,
             expandedPapers = expandedPapers,
             expandedSections = expandedSections,
             structures = structures,
@@ -1089,6 +1145,7 @@ class PaperListFragment : Fragment(), Refreshable {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean("v4_local",local)
+        outState.putString("catalog_type", selectedType.name)
         _binding?.let { b -> outState.putInt("v4_filter",b.studyFilter.checkedRadioButtonId); outState.putParcelable("v4_list",b.list.layoutManager?.onSaveInstanceState()) }
     }
 
@@ -1097,7 +1154,7 @@ class PaperListFragment : Fragment(), Refreshable {
         quickPanel = null
         super.onDestroyView()
         catalogLoading = false
-        catalogGids = null
+        remoteTypes = null
         remoteRoots = emptyList()
         selecting = false
         selectedPapers.clear()

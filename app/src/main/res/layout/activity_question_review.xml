@@ -199,7 +199,7 @@
             <LinearLayout
                 android:id="@+id/rowFontSize"
                 android:layout_width="match_parent"
-                android:layout_height="36dp"
+                android:layout_height="48dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -226,7 +226,7 @@
             <LinearLayout
                 android:id="@+id/rowDayNight"
                 android:layout_width="match_parent"
-                android:layout_height="30dp"
+                android:layout_height="48dp"
                 android:layout_marginTop="@dimen/fb_space_8"
                 android:background="@drawable/bg_fb_segment_track"
                 android:orientation="horizontal"
@@ -247,7 +247,7 @@
             <LinearLayout
                 android:id="@+id/rowBrowseMode"
                 android:layout_width="match_parent"
-                android:layout_height="36dp"
+                android:layout_height="48dp"
                 android:layout_marginTop="@dimen/fb_space_8"
                 android:background="@drawable/bg_fb_segment_track"
                 android:orientation="horizontal"

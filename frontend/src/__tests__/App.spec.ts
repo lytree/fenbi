@@ -1213,15 +1213,15 @@ it('V2 材料关联变更保持题序，取消不改原题，发布前明确范�
  }finally{wrapper.unmount();ui.modal=null}
 })
 
-it('V2 题库入口可搜索套卷，工作表只在选择器打开时展示', async()=>{
+it('题库入口可搜索试卷并直接编辑，保留工作表选择器', async()=>{
   state.mode='paper';state.view='list';state.pane='answer';resetFilters();setSearchScope('paper');showHome.value=true
   const wrapper=mount(App,{attachTo:document.body});await flushPromises()
   try{
     expect(wrapper.get('.wb-catalog-layout .wb-table-scroll').text()).toContain('2024国考')
-    await wrapper.get('[aria-label="搜索套卷"]').setValue('不存在')
+    await wrapper.get('[aria-label="搜索套卷或试卷"]').setValue('不存在')
     expect(wrapper.findAll('.wb-catalog-layout .wb-table-scroll tbody tr')).toHaveLength(0)
-    await wrapper.get('[aria-label="搜索套卷"]').setValue('国考')
-    await wrapper.get('.wb-catalog-layout .wb-table-scroll tbody button').trigger('click')
+    await wrapper.get('[aria-label="搜索套卷或试卷"]').setValue('行测')
+    await wrapper.get('[aria-label="编辑试卷 行测"]').trigger('click')
     expect(wrapper.find('.v2-context').exists()).toBe(true)
     await wrapper.get('.v2-sheet-trigger').trigger('click')
     expect(wrapper.get('.v2-sheet-popup').text()).toContain('行测')
@@ -1234,7 +1234,7 @@ it('V2 题库入口可搜索套卷，工作表只在选择器打开时展示', a
 it('刷新恢复套卷、稳定工作表和题目定位以及目录/工作表/题目筛选，始终读取新卷内容', async()=>{
   const mock = vi.mocked(fetch)
   let deleted = false, reordered = false
-  const fixtureSet={...SETS.sets[0],id:2,title:'第二周',paperCount:2,papers:[{id:21,name:'星期一',questionCount:1,missingAnswers:0},{id:22,name:'星期二',questionCount:2,missingAnswers:0}]}
+  const fixtureSet={...SETS.sets[0],id:2,title:'第二周',paperCount:2,papers:[{id:21,name:'星期一',questionCount:1,missingAnswers:0,serverGid:'mon',published:false},{id:22,name:'星期二',questionCount:2,missingAnswers:0,serverGid:'tue',published:true}]}
   const fixtureSheet={id:22,name:'星期二',questions:[QUESTION('保留题干',{id:202}),QUESTION('选中题干',{id:203})]}
   const fixtureFirst={id:21,name:'星期一',questions:[QUESTION('其他工作表',{id:201})]}
   mock.mockImplementation(async (input,init)=>{
@@ -1247,10 +1247,12 @@ it('刷新恢复套卷、稳定工作表和题目定位以及目录/工作表/�
   showHome.value=true
   let app=mount(App,{attachTo:document.body});await flushPromises()
   try{
-    await app.get('[aria-label="搜索套卷"]').setValue('第二周')
-    await app.get('.wb-catalog-layout tbody button').trigger('click');await flushPromises()
+    await app.get('[aria-label="搜索套卷或试卷"]').setValue('第二周')
+    expect(app.find('[aria-label="讲解 星期一"]').exists()).toBe(false)
+    expect(app.get('[aria-label="讲解 星期二"]').attributes('href')).toBe('/web/?annotation=1&paperGid=tue')
+    await app.get('[aria-label="编辑试卷 星期二"]').trigger('click');await flushPromises()
     expect(state.paper?.id).toBe(2)
-    switchSheet(1)
+    expect(state.sheet).toBe(1)
     state.focused=state.paper!.sheets[1].questions[1]._uid
     state.visibilityFilter='shown';state.filter='noanalysis'
     await app.get('input[placeholder="搜索题干 / 答案…"]').setValue('选中')
@@ -1272,7 +1274,7 @@ it('刷新恢复套卷、稳定工作表和题目定位以及目录/工作表/�
     expect((app.get('[aria-label="搜索工作表"]').element as HTMLInputElement).value).toBe('星期二')
     expect(app.findAll('.v2-sheet-popup .sb-item')).toHaveLength(1)
     showHome.value=true;await flushPromises()
-    expect((app.get('[aria-label="搜索套卷"]').element as HTMLInputElement).value).toBe('第二周')
+    expect((app.get('[aria-label="搜索套卷或试卷"]').element as HTMLInputElement).value).toBe('第二周')
     showHome.value=false;await flushPromises()
     window.dispatchEvent(new Event('pagehide'));app.unmount()
     Object.assign(state,JSON.parse(initialState));showHome.value=true;deleted=true
@@ -1327,7 +1329,10 @@ it('统一工作台：任务中心独立打开，题目编辑焦点与草稿留�
    expect(app.findAll('.wb-task-page .wb-catalog-table tbody tr')).toHaveLength(visibleEditorJobs().length)
    await app.get('[aria-label="搜索任务名称 / 范围 / 结果"]').setValue('不存在的任务编号')
    expect(app.get('.wb-task-page .wb-empty').text()).toContain('暂无匹配任务')
-   const shortcuts=app.findAll('.wb-v3-task-head button')
+   expect(app.find('.wb-v3-task-head').exists()).toBe(false)
+   expect(app.get('.wb-task-catalog .wb-catalog-titlebar h1').text()).toBe('任务中心')
+   expect(app.get('.wb-task-catalog .wb-catalog-titlebar small').text()).toContain('共 ')
+   const shortcuts=app.findAll('.wb-task-catalog .wb-catalog-titlebar .wb-list-actions button')
    expect(shortcuts.map(b=>b.text())).toEqual(['导入试卷','批改工作台','作答记录'])
    await shortcuts[0].trigger('click')
    expect(app.get('.wb-task-page .wb-context').text()).toContain('导入试卷')
@@ -1365,13 +1370,15 @@ it('题库首页树形表格：折叠与搜索保留父子层级及编辑权限'
    const base=state.sets[0]!
    state.sets=[{...base,id:91,parentId:90,title:'数量关系'},{...base,id:90,parentId:0,title:'五合一'},{...base,id:92,parentId:91,title:'历年题目'},{...base,id:99,parentId:0,title:'独立套卷'}]
    await flushPromises()
-   const rows=()=>app.findAll('.wb-catalog-layout tbody tr')
+   const rows=()=>app.findAll('.wb-catalog-layout tbody tr:not([data-id^="paper-"])')
+   expect(app.findAll('[aria-label="编辑试卷 行测"]')).toHaveLength(4)
    expect(rows().map(r=>[r.attributes('data-id'),r.attributes('data-tree-level')])).toEqual([['90','0'],['91','1'],['92','2'],['99','0']])
    await app.get('[aria-label="收起 五合一"]').trigger('click')
    expect(rows().map(r=>r.attributes('data-id'))).toEqual(['90','99'])
-   await app.get('[aria-label="搜索套卷"]').setValue('历年题目')
+   expect(app.findAll('[aria-label="编辑试卷 行测"]')).toHaveLength(1)
+   await app.get('[aria-label="搜索套卷或试卷"]').setValue('历年题目')
    expect(rows().map(r=>r.attributes('data-id'))).toEqual(['90','91','92'])
-   await app.get('[aria-label="搜索套卷"]').setValue('')
+   await app.get('[aria-label="搜索套卷或试卷"]').setValue('')
    expect(rows().map(r=>r.attributes('data-id'))).toEqual(['90','99'])
    await app.findAll('button').find(b=>b.text()==='全部展开')!.trigger('click')
    expect(rows()).toHaveLength(4)
@@ -1397,5 +1404,24 @@ it('三模块目录共用紧凑工具栏，Fenbi 标志进入统计并可返回'
    await app.findAll('.v2-modes button').find(b=>b.text()==='任务中心')!.trigger('click')
    expect(app.get('.wb-task-catalog').find('.wb-page-head').exists()).toBe(false)
    expect(app.get('.wb-task-catalog .wb-list-tools').text()).toContain('全部作业')
+   expect(app.get('.wb-task-catalog .wb-catalog-titlebar h1').text()).toBe('任务中心')
+   expect(app.get('.wb-task-catalog .wb-list-footer').text()).toContain('不自动重放')
  }finally{app.unmount()}
+})
+
+it('独立批注台沿用已保存的深浅主题，而不启动编辑器草稿同步', async () => {
+  history.replaceState(null, '', '?annotation=1&paperGid=qa-paper')
+  localStorage.setItem('fenbi.lan-editor.theme', 'dark')
+  document.documentElement.dataset.theme = 'light'
+  const wrapper = mount(App, { global: { stubs: { AnnotationWorkbench: true } } })
+  try {
+    await flushPromises()
+    expect(wrapper.find('annotation-workbench-stub').exists()).toBe(true)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(fetch).not.toHaveBeenCalled()
+  } finally {
+    wrapper.unmount()
+    document.documentElement.dataset.theme = 'light'
+    history.replaceState(null, '', '?view=editor')
+  }
 })

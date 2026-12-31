@@ -4,12 +4,13 @@
     xmlns:tools="http://schemas.android.com/tools"
     style="@style/FbPressable"
     android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:minHeight="76dp" android:gravity="center_vertical" android:orientation="horizontal"
-    android:background="@drawable/bg_bank_row" android:paddingVertical="@dimen/fb_space_8">
+    android:minHeight="72dp" android:gravity="center_vertical" android:orientation="horizontal"
+    android:background="@android:color/transparent" android:foreground="?attr/selectableItemBackground"
+    android:paddingVertical="@dimen/fb_space_8">
     <ImageView android:id="@+id/arrow" android:layout_width="48dp" android:layout_height="48dp"
         android:contentDescription="展开套卷" android:padding="12dp"
-        android:background="@drawable/bg_bank_expand" android:foreground="?attr/selectableItemBackgroundBorderless"
-        android:src="@drawable/ic_fb_chevron_down" app:tint="@color/fb_text_on_primary" />
+        android:foreground="?attr/selectableItemBackgroundBorderless"
+        android:src="@drawable/ic_fb_chevron_down" app:tint="@color/fb_primary" />
     <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
         android:orientation="vertical" android:paddingEnd="@dimen/fb_space_8">
         <TextView android:id="@+id/title" style="@style/FbItemTitle"
@@ -17,8 +18,8 @@
             android:textStyle="bold" android:maxLines="2" android:ellipsize="end" tools:text="资料分析"/>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/fb_space_4" android:gravity="center_vertical" android:orientation="horizontal">
-            <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="42dp" android:layout_height="4dp" android:layout_marginEnd="@dimen/fb_space_8"
+            <com.lytree.qbank.ui.paper.CatalogProgressView android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="72dp" android:layout_height="15dp" android:layout_marginEnd="@dimen/fb_space_8"
                 android:progressTint="@color/fb_primary_solid" android:progressBackgroundTint="@color/fb_divider"
                 android:importantForAccessibility="no" android:visibility="gone"/>
             <TextView android:id="@+id/subtitle" style="@style/FbItemSub"

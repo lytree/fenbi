@@ -80,6 +80,7 @@ export default defineComponent({
     function refreshRecovery(){const session=loadServerSession();recoveryNotice.value=session?(studyRecoveryMessage(session)||(studySyncState().message===STUDY_RESTORE_PAUSED?STUDY_RESTORE_PAUSED:'')):''}
     const ready = ref(false)
     const loadError = ref('')
+    const catalogReady = ref(false)
     const classicQuery = ref(readClassicQuery())
     const resolvingRecord = ref(false)
     const paceEnabled=ref(false)
@@ -103,10 +104,12 @@ export default defineComponent({
       if(contrastSession)void contrastApi(contrastSession).capabilities().then(c=>contrastEnabled.value=supportsContrast(c)).catch(()=>{}).finally(()=>contrastChecked.value=true)
       else contrastChecked.value=true
       ready.value = false
+      catalogReady.value = false
       loadError.value = ''
       try {
         readLearningRoute()
         await loadSets()
+        catalogReady.value = true
         if (state.sets.length && !state.paper) {
           const visible = setTree(state.sets)
           const firstPlayable=(nodes:typeof visible):number|undefined=>{for(const n of nodes){if(n.set.paperCount>0)return n.set.id;const child=firstPlayable(n.children);if(child!==undefined)return child}}
@@ -275,14 +278,14 @@ export default defineComponent({
         return <div class="learning-loading" role="status">正在准备学习记录与试卷…</div>
       }
       if (loadError.value && !state.paper
-        && (learningRoute.view === 'library' || learningRoute.view === 'exam')) {
+        && (learningRoute.view === 'exam' || (learningRoute.view === 'library' && !catalogReady.value))) {
         return <div class="learning-empty" role="alert"><h2>题库暂时无法加载</h2><p>{loadError.value}</p>
           <button class="primary" onClick={() => void prepare()}>重新连接</button></div>
       }
       return (
         <div class="learning-app learning-home-v2" data-view={learningRoute.view}>
           <header class="la-topbar">
-            <button class="la-brand" onClick={() => openLearningStudy('overview')} aria-label="返回学习首页">
+            <button class="la-brand" onClick={() => openLearningLibrary('papers')} aria-label="返回学习首页">
               <span class="la-brand-mark" aria-hidden="true">Q</span>
               <span><b>题库学习</b><small>{'当前服务'}</small></span>
             </button>

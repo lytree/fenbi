@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.R
@@ -44,6 +45,10 @@ class CollectionFragment : Fragment(), Refreshable {
     private var scope = "all"
     private var mastery = "active"
     private var current: List<Question> = emptyList()
+    private val selected = mutableSetOf<Long>()
+    private var page = 0
+    private var loadVersion = 0
+    private val types = com.lytree.qbank.data.model.QuestionType.entries
     private var firstResume = true
 
     override fun onCreateView(
@@ -69,6 +74,17 @@ class CollectionFragment : Fragment(), Refreshable {
         binding.chipActive.setOnClickListener { switchMastery("active") }
         binding.chipMastered.setOnClickListener { switchMastery("mastered") }
         binding.btnStart.setOnClickListener { startSelected() }
+        binding.query.doAfterTextChanged { page = 0; selected.clear(); renderFiltered() }
+        binding.questionType.adapter = android.widget.ArrayAdapter(requireContext(),
+            android.R.layout.simple_spinner_dropdown_item, listOf("全部题型") + types.map { it.label })
+        binding.questionType.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                page = 0
+                selected.clear()
+                renderFiltered()
+            }
+        }
 
         switchMode(mode)
     }
@@ -93,6 +109,7 @@ class CollectionFragment : Fragment(), Refreshable {
     }
 
     private fun switchMode(next: String) {
+        if (mode != next) selected.clear()
         mode = next
         load()
     }
@@ -116,6 +133,8 @@ class CollectionFragment : Fragment(), Refreshable {
             .getLong(KEY_LAST_PAPER, 0L)
 
     private fun load() {
+        val version = ++loadVersion
+        binding.btnStart.isEnabled = false
         val targetMode = mode
         val targetScope = scope
         val targetMastery = mastery
@@ -152,11 +171,13 @@ class CollectionFragment : Fragment(), Refreshable {
                 }
                 db.getQuestionsInOrder(ids) to counts
             }
-            if (_binding == null) return@launch
+            if (_binding == null || loadVersion != version) return@launch
+            binding.btnStart.isEnabled = true
             val (questions, counts) = data
+            selected.retainAll(questions.map { it.id }.toSet())
             current = questions
             renderChips(counts)
-            render(questions)
+            renderFiltered()
         }
     }
 
@@ -192,12 +213,27 @@ class CollectionFragment : Fragment(), Refreshable {
         view.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
     }
 
-    private fun render(questions: List<Question>) {
+    private fun filtered(): List<Question> {
+        val query = binding.query.text.toString().trim()
+        val type = types.getOrNull(binding.questionType.selectedItemPosition - 1)
+        return current.filter { (type == null || it.type == type) &&
+            (query.isEmpty() || it.stem.contains(query, true) || it.knowledge.contains(query, true)) }
+    }
+
+    private fun updateStart(count: Int) {
+        binding.btnStart.text = if (selected.isEmpty()) "全部重练（$count）" else "重练所选（${selected.size}）"
+        binding.btnStart.visibility = if (selected.isEmpty() && count == 0) View.GONE else View.VISIBLE
+    }
+
+    private fun renderFiltered() {
+        val questions = filtered()
         binding.listContainer.removeAllViews()
-        binding.btnStart.visibility = if (questions.isEmpty()) View.GONE else View.VISIBLE
+        binding.resultsScroll.scrollTo(0, 0)
+        updateStart(questions.size)
         if (questions.isEmpty()) {
             binding.tvEmpty.visibility = View.VISIBLE
             binding.tvEmpty.text = when {
+                current.isNotEmpty() -> "没有匹配的题目，请调整筛选条件。"
                 mode == "favorite" -> "还没有收藏题目，可在答题页点收藏。"
                 mastery == "mastered" -> "还没有已掌握的错题。"
                 scope == "paper" -> "当前试卷没有错题。"
@@ -206,8 +242,18 @@ class CollectionFragment : Fragment(), Refreshable {
             return
         }
         binding.tvEmpty.visibility = View.GONE
-        questions.forEachIndexed { index, q ->
+        val last = questions.lastIndex / 6
+        page = page.coerceIn(0, last)
+        questions.drop(page * 6).take(6).forEachIndexed { offset, q ->
+            val index = page * 6 + offset
             val item = ItemReviewQuestionBinding.inflate(layoutInflater, binding.listContainer, false)
+            item.selectQuestion.visibility = View.VISIBLE
+            item.selectQuestion.contentDescription = "选择第 ${index + 1} 题重练"
+            item.selectQuestion.isChecked = q.id in selected
+            item.selectQuestion.setOnCheckedChangeListener { _, checked ->
+                if (checked) selected.add(q.id) else selected.remove(q.id)
+                updateStart(questions.size)
+            }
             item.tvStem.text = "${index + 1}. ${q.stem.take(120)}"
             item.tvMeta.text = buildList {
                 if (q.subject.isNotBlank()) add(q.subject)
@@ -236,6 +282,18 @@ class CollectionFragment : Fragment(), Refreshable {
                 }
             }
             binding.listContainer.addView(item.root)
+        }
+        if (last > 0) {
+            val bar = android.widget.LinearLayout(requireContext()).apply { gravity = android.view.Gravity.CENTER }
+            fun move(label: String, delta: Int) = android.widget.Button(requireContext()).apply {
+                text = label
+                isEnabled = page + delta in 0..last
+                setOnClickListener { page += delta; renderFiltered() }
+            }
+            bar.addView(move("上一页", -1))
+            bar.addView(TextView(requireContext()).apply { text = "  ${page + 1} / ${last + 1}  " })
+            bar.addView(move("下一页", 1))
+            binding.listContainer.addView(bar)
         }
     }
 
@@ -268,7 +326,8 @@ class CollectionFragment : Fragment(), Refreshable {
 
     private fun startSelected() {
         if (current.isEmpty()) return
-        startQuestions(current, if (mode == "favorite") "收藏重练" else "错题重练")
+        val rows = if (selected.isEmpty()) filtered() else current.filter { it.id in selected }
+        startQuestions(rows, if (mode == "favorite") "收藏重练" else "错题重练")
     }
 
     private fun startQuestions(questions: List<Question>, title: String) {

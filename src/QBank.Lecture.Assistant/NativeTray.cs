@@ -6,15 +6,17 @@ namespace QBank.Lecture.Assistant;
 internal sealed unsafe class NativeTray : IDisposable
 {
     internal const uint Callback=0x801e;
-    internal const uint Open=1, Hide=3, Exit=4;
+    internal const uint Open=1, Hide=3, Exit=4, ToggleClock=5, ResetClock=6;
+    readonly Func<string> clockLabel;
     readonly nint hwnd,icon;
     readonly bool ownsIcon;
     readonly Action<uint> command;
     readonly uint taskbarCreated;
     bool registered,version4,disposed;
     internal bool Available=>registered;
-    internal NativeTray(nint hwnd,Action<uint> handler)
+    internal NativeTray(nint hwnd,Action<uint> handler,Func<string> clockLabel)
     {
+        this.clockLabel=clockLabel;
         this.hwnd=hwnd;command=handler;
         if(ExtractIconExW(Environment.ProcessPath!,0,out var large,out var small,1)>0)
         {
@@ -61,7 +63,9 @@ internal sealed unsafe class NativeTray : IDisposable
     {
         var menu=CreatePopupMenu();if(menu==0)return 0;
         if(!AppendMenuW(menu,0,Open,"立即检测放映 / 恢复批注")||
-            !AppendMenuW(menu,0,Hide,"暂停自动批注")||!AppendMenuW(menu,0x800,0,null)||!AppendMenuW(menu,0,Exit,"退出助手"))
+            !AppendMenuW(menu,0,Hide,"暂停自动批注")||!AppendMenuW(menu,0x800,0,null)||
+            !AppendMenuW(menu,0,ToggleClock,clockLabel())||!AppendMenuW(menu,0,ResetClock,"重置计时")||
+            !AppendMenuW(menu,0x800,0,null)||!AppendMenuW(menu,0,Exit,"退出助手"))
         {DestroyMenu(menu);return 0;}
         SetMenuDefaultItem(menu,Open,false);return menu;
     }

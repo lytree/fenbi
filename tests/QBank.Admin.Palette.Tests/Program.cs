@@ -6,6 +6,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using QBank.Admin;
+using QBank.Admin.ViewModels;
 
 internal sealed class PaletteApp : App
 {
@@ -23,6 +24,14 @@ internal static class Program
         {
             var evidence=Path.GetFullPath(args[0]);
             Directory.CreateDirectory(evidence);
+            var path=Path.Combine(evidence,Guid.NewGuid().ToString("N")+".txt");
+            if(ImportViewModel.ValidateSelection(new ImportItem(path))==null)throw new Exception("missing file accepted");
+            using(File.Create(path)){}
+            if(ImportViewModel.ValidateSelection(new ImportItem(path))==null)throw new Exception("empty file accepted");
+            File.AppendAllText(path,"QA");
+            if(ImportViewModel.ValidateSelection(new ImportItem(path))!=null)throw new Exception("readable file rejected");
+            Console.WriteLine("PASS import preflight");
+            Directory.CreateDirectory(evidence);
             AppBuilder.Configure<PaletteApp>().UsePlatformDetect().SetupWithoutStarting();
             foreach(var dark in new[]{false,true})
             {
@@ -39,22 +48,19 @@ internal static class Program
                     window.Measure(new Size(380,220));
                     window.Arrange(new Rect(0,0,380,220));
                     Dispatcher.UIThread.RunJobs();
-                    var expectedBg=Color.Parse(dark?"#C6B4EE":"#5D4F85");
-                    var expectedFg=Color.Parse(dark?"#241B35":"#FFFFFF");
-                    var actualBg = dark
-                        ? primary.Background is ISolidColorBrush solid && solid.Color == expectedBg
-                        : primary.Background is ILinearGradientBrush gradient && gradient.GradientStops.Count == 2 &&
-                          gradient.GradientStops[0].Color == expectedBg && gradient.GradientStops[1].Color == Color.Parse("#7667A3");
+                    var expectedBg=Color.Parse(dark?"#8FC4FF":"#0062CE");
+                    var expectedFg=Color.Parse(dark?"#15202B":"#FFFFFF");
+                    var actualBg = primary.Background is ISolidColorBrush solid && solid.Color == expectedBg;
                     if(!actualBg || primary.Foreground is not ISolidColorBrush fg || fg.Color!=expectedFg ||
                        secondary.Background is ISolidColorBrush sb && sb.Color==expectedBg)
                         throw new InvalidOperationException($"Admin button style mismatch dark={dark}: {primary.Background} {primary.Foreground}");
                     var variant = dark?ThemeVariant.Dark:ThemeVariant.Light;
                     var expectedResources = new Dictionary<string,string>{
-                        ["Brush.Accent"]=dark?"#C0B2E5":"#5D4F85",
-                        ["Brush.SidebarAccent"]=dark?"#D0C4ED":"#5D4F85",
-                        ["Brush.BgPrimary"]=dark?"#212121":"#FFFFFF",
-                        ["Brush.BgSecondary"]=dark?"#171717":"#F6F7F9",
-                        ["Brush.Success"]=dark?"#7BB5A3":"#248A6E"
+                        ["Brush.Accent"]=dark?"#8FC4FF":"#0062CE",
+                        ["Brush.SidebarAccent"]=dark?"#A6D1FF":"#0062CE",
+                        ["Brush.BgPrimary"]=dark?"#2C2C2E":"#FFFFFF",
+                        ["Brush.BgSecondary"]=dark?"#1C1C1E":"#F2F2F7",
+                        ["Brush.Success"]=dark?"#9AD5AC":"#176B40"
                     };
                     foreach(var pair in expectedResources)
                     {
@@ -63,7 +69,7 @@ internal static class Program
                             throw new InvalidOperationException($"Theme resource mismatch {pair.Key}: {value}");
                     }
                     if(!Application.Current.Resources.TryGetResource("SystemAccentColor",variant,out var system) ||
-                        system is not Color systemColor || systemColor != Color.Parse(dark?"#C0B2E5":"#5D4F85"))
+                        system is not Color systemColor || systemColor != Color.Parse(dark?"#8FC4FF":"#0062CE"))
                         throw new InvalidOperationException("System accent mismatch");
                     using var bitmap=new RenderTargetBitmap(new PixelSize(380,220),new Vector(96,96));
                     bitmap.Render(window);

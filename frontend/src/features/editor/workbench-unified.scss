@@ -36,6 +36,7 @@
 .wb-status.muted{background:var(--bg-sunken);border-color:var(--border-secondary);color:var(--text-secondary)}
 .wb-empty{padding:32px;text-align:center;color:var(--text-secondary);line-height:1.6}
 .wb-list-footer{padding:10px 16px;font-size:12px;color:var(--text-secondary);border-top:1px solid var(--border-secondary);background:var(--bg-container);flex:none;min-width:0}
+.wb-list-footer.has-note{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;text-align:start!important}.wb-list-note{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}.wb-list-count{margin-inline-start:auto;white-space:nowrap}.wb-task-shortcut{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .wb-notice,.wb-create-form{margin:0;padding:12px 16px;border-bottom:1px solid var(--border-secondary);background:var(--bg-container)}
 .wb-create-form input,.wb-create-form select{flex:1 1 140px;min-width:80px;max-width:230px;margin:0!important}
 .wb-shell :is(.wb-catalog,.wb-context,.wb-panel,.wb-task-page,.wb-manage-panel) :is(.wb-head-actions,.wb-context-actions,.wb-row-actions,.wb-view-tabs,.wb-panel-actions,.wb-create-form) button,
@@ -62,10 +63,10 @@
 .wb-task-page{display:flex;flex-direction:column;min-width:0;min-height:360px;flex:1;overflow:auto;background:var(--bg-layout)}
 .wb-task-catalog{flex:1;min-height:0;display:flex;flex-direction:column}
 .wb-task-detail{min-width:0;min-height:0;flex:1;display:flex;flex-direction:column}
-.wb-task-workarea{padding:12px 16px;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+.wb-task-workarea{padding:8px 12px;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
 .wb-task-pane{min-width:0;min-height:0;flex:1;display:flex;flex-direction:column}
 .wb-task-pane>.wb-panel{flex:1}
-.wb-task-body{padding:16px!important}
+.wb-task-body{padding:10px 12px!important}
 .wb-task-body :is(.import-pane,.grading-pane,.ppane){min-width:0;max-width:none;width:100%;margin:0;height:auto;min-height:0;overflow:visible}
 .wb-task-body :is(.import-upload-card,.import-section,.grading-answer-sheet,.grading-questions){background:var(--bg-container);border:1px solid var(--border-secondary);border-radius:9px}
 .wb-task-body .grading-grid{display:grid;grid-template-columns:minmax(210px,318px) minmax(0,1fr);gap:12px;align-items:start;min-width:0}

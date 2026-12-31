@@ -48,6 +48,12 @@ public sealed partial class AboutViewModel : ObservableObject
     private void OpenRepo() => Ui.OpenUrl("https://github.com/lytree/fenbi");
 
     [RelayCommand]
+    private void OpenReleases() => Ui.OpenUrl("https://github.com/lytree/fenbi/releases");
+
+    [RelayCommand]
+    private void OpenLicense() => Ui.OpenUrl("https://github.com/lytree/fenbi/blob/HEAD/LICENSE");
+
+    [RelayCommand]
     private void OpenDocs() => Ui.OpenUrl("https://github.com/lytree/fenbi/tree/main/docs");
 
     [RelayCommand]

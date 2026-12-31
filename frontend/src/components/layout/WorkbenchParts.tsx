@@ -14,6 +14,8 @@ export interface CatalogRow {
  archived?: boolean
  tree?: {level:number;expanded?:boolean;toggle?:()=>void}
  action: string
+ lectureHref?: string
+ studioHref?: string
  disabled?: boolean
  open: ()=>void|Promise<unknown>
  menu?: (event:MouseEvent)=>void
@@ -55,7 +57,12 @@ export const WorkbenchCatalog = defineComponent({
   }
   const row=(r:CatalogRow)=>h('tr',{key:r.id,'data-id':r.id,'data-tree-level':r.tree?.level,onContextmenu:r.menu,onPointerdown:(e:PointerEvent)=>startPress(e,r),onPointermove:movePress,onPointerup:stopPress,onPointercancel:stopPress,onPointerleave:stopPress,class:{archived:r.archived, 'wb-openable':!r.disabled},onClick:(e:MouseEvent)=>{if(Date.now()<suppressUntil){e.preventDefault();return}if(!r.disabled&&!((e.target as Element).closest('button,a,input,select,textarea')))void r.open()}},[
     cell(p.nameLabel,name(r)),cell('类型',r.type),cell('内容 / 范围',r.count),cell('状态',h('span',{class:['wb-status',r.archived&&'muted',r.state&&'wb-status-'+r.state]},r.status)),
-    cell('操作',h('div',{class:'wb-row-actions'},[h('button',{class:'wb-open primary ed-icon-only',title:r.action,'aria-label':r.action+(r.name?' '+r.name:''),disabled:r.disabled,onClick:()=>void r.open()},[editorIconLabel(r.action.includes('编辑')?'pen':'eye',r.action)]),r.menu?h('button',{class:'ed-icon-only',title:r.name+' 更多操作','aria-label':r.name+' 更多操作',onClick:r.menu},[editorIcon('more')]):null]))
+    cell('操作',h('div',{class:'wb-row-actions'},[
+      h('button',{class:'wb-open primary ed-icon-only',title:r.action,'aria-label':r.action+(r.name?' '+r.name:''),disabled:r.disabled,onClick:()=>void r.open()},[editorIconLabel(r.action.includes('编辑')?'pen':'eye',r.action)]),
+      r.studioHref?h('a',{class:'ed-icon-only',href:r.studioHref,target:'_blank',rel:'noopener noreferrer',title:'从已发布版本生成独立讲解课件','aria-label':'生成讲解课件 '+r.name},[editorIcon('book')]):null,
+      r.lectureHref?h('a',{class:'ed-icon-only',href:r.lectureHref,target:'_blank',rel:'noopener noreferrer',title:'打开已发布试卷的讲解与批注','aria-label':'讲解 '+r.name},[editorIcon('board')]):null,
+      r.menu?h('button',{class:'ed-icon-only',title:r.name+' 更多操作','aria-label':r.name+' 更多操作',onClick:r.menu},[editorIcon('more')]):null
+    ]))
   ])
   // Standard keyed VNodes, rather than optimized fragments: pruning a tree can remove and restore nonadjacent rows.
   return ()=>h('section',{class:'wb-catalog','aria-label':p.title,'aria-description':p.description},[
@@ -79,7 +86,7 @@ export const WorkbenchCatalog = defineComponent({
        ]),
        p.rows.length?null:h('div',{class:'wb-empty'},p.emptyText)
      ]),
-     h('footer',{class:'wb-list-footer'},(p.total!==undefined&&p.total!==p.rows.length?'显示 '+p.rows.length+' / ':'')+'共 '+(p.total??p.rows.length)+' 项')
+     h('footer',{class:['wb-list-footer',slots.footerNote&&'has-note']},[slots.footerNote?h('span',{class:'wb-list-note'},slots.footerNote()):null,h('span',{class:'wb-list-count'},(p.total!==undefined&&p.total!==p.rows.length?'显示 '+p.rows.length+' / ':'')+'共 '+(p.total??p.rows.length)+' 项')])
     ]),
     ...(slots.extra?.()??[])
   ])

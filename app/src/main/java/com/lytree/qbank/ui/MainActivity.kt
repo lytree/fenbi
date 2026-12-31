@@ -22,7 +22,7 @@ import com.lytree.qbank.ui.settings.SettingsFragment
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
-    private var activeTab = R.id.nav_records
+    private var activeTab = R.id.nav_papers
     private var syncing = false
     private val rootStates = mutableMapOf<Int, Fragment.SavedState>()
     private var reciteState: Fragment.SavedState? = null
@@ -35,8 +35,8 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
         binding.bottomNav.applyNavBarBottomPadding()
         PaperDownloads.resume(this)
-        activeTab = savedInstanceState?.getInt("learning_root", R.id.nav_records) ?: R.id.nav_records
-        if (binding.bottomNav.menu.findItem(activeTab) == null) activeTab = R.id.nav_records
+        activeTab = savedInstanceState?.getInt("learning_root", R.id.nav_papers) ?: R.id.nav_papers
+        if (binding.bottomNav.menu.findItem(activeTab) == null) activeTab = R.id.nav_papers
         binding.bottomNav.setOnItemSelectedListener { item ->
             if (!syncing) navigate(item.itemId)
             true

@@ -22,8 +22,9 @@ function Invoke-Smoke([string]$mode,[string]$resultDir,[int]$count,[string]$hwnd
         if (!(Test-Path -LiteralPath $resultFile -PathType Leaf)) { throw "No smoke evidence: $mode" }
         $result = @(Get-Content -LiteralPath $resultFile)
         $result | Write-Output
-        if ($process.ExitCode -ne 0 -or $result.Count -eq 0 -or $result[-1] -ne 'PASS' -or @($result | Where-Object { $_ -like 'PASS *' }).Count -ne $count) {
-            throw "Native smoke failed: $mode"
+        $passed = @($result | Where-Object { $_ -like 'PASS *' }).Count
+        if ($process.ExitCode -ne 0 -or $result.Count -eq 0 -or $result[-1] -ne 'PASS' -or $passed -ne $count) {
+            throw "Native smoke failed: $mode (exit=$($process.ExitCode), passed=$passed, expected=$count, last='$($result[-1])')"
         }
     } finally {
         if (!$process.HasExited) { Stop-Process -Id $process.Id -ErrorAction SilentlyContinue }
@@ -31,7 +32,7 @@ function Invoke-Smoke([string]$mode,[string]$resultDir,[int]$count,[string]$hwnd
     }
 }
 Invoke-Smoke '--smoke-model' (Join-Path $out 'model') 22
-Invoke-Smoke '--smoke-ui' (Join-Path $out 'ui') 40
+Invoke-Smoke '--smoke-ui' (Join-Path $out 'ui') 42
 # Verify the actual premultiplied DIB submitted to UpdateLayeredWindow.
 # Gaps are alpha 0, resting hit targets alpha 1, active fill 220, glyphs 255.
 Add-Type -AssemblyName System.Drawing

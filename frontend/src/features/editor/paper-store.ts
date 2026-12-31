@@ -389,8 +389,8 @@ export async function loadPaperIntoState(id: number, opts: {
 }
 
 /** 学习端切换题库组：没有编辑器脏检查，也不清编辑器草稿。 */
-export async function openClientSet(id: number): Promise<boolean> {
-  return loadPaperIntoState(id)
+export async function openClientSet(id: number, canApply?: () => boolean): Promise<boolean> {
+  return loadPaperIntoState(id,{canApply})
 }
 
 /**

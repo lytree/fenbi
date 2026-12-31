@@ -133,8 +133,8 @@
                     <!-- 收起 / 展开：箭头朝下=展开，箭头朝右=已收起 -->
                     <ImageView
                         android:id="@+id/btnMaterialToggle"
-                        android:layout_width="44dp"
-                        android:layout_height="44dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
                         android:layout_marginStart="@dimen/fb_space_4"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="@string/material_collapse"

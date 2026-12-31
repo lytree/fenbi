@@ -105,13 +105,33 @@ class PaperDetailActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val db = QBankDb.get(this@PaperDetailActivity)
             val loaded = withContext(Dispatchers.IO) {
-                val results = if (recordId > 0L) db.getRecord(recordId)?.results.orEmpty() else emptyList()
+                val results = if (recordId > 0L) db.getRecord(recordId)?.takeIf { it.status == "done" }?.results.orEmpty() else emptyList()
                 val questions = if (results.isNotEmpty()) results.map { it.question }
                     else db.getPaperOrGroup(paperId)?.questions.orEmpty()
                 questions to results.associateBy { it.question.id }
             }
             if (isFinishing || isDestroyed) return@launch
             val questions = loaded.first
+            adapter.completedRecordId = if (loaded.second.isEmpty()) 0L else recordId
+            val groups = questions.groupBy { it.typeLabel }
+            val labels = listOf("试卷结构 · 全部 ${questions.size} 题") +
+                groups.map { (type, rows) -> "$type · ${rows.size} 题" }
+            val sections = listOf(questions) + groups.values.toList()
+            binding.structure.apply {
+                visibility = if (groups.size > 1) View.VISIBLE else View.GONE
+                adapter = android.widget.ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, labels)
+                onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+                    override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                        val rows = sections[position]
+                        this@PaperDetailActivity.adapter.submit(rows, loaded.second, focusQuestionId.takeIf { it > 0L })
+                        binding.list.scrollToPosition(0)
+                        scrollToFocus(rows)
+                        binding.btnStart.text = if (position == 0) getString(com.lytree.qbank.R.string.action_start)
+                            else if (recordId > 0L) "重练整份记录" else "开始整卷答题"
+                    }
+                }
+            }
             adapter.submit(questions, loaded.second, focusQuestionId.takeIf { it > 0L })
             binding.empty.visibility = if (questions.isEmpty()) View.VISIBLE else View.GONE
             scrollToFocus(questions)
@@ -138,6 +158,7 @@ class PaperDetailActivity : AppCompatActivity() {
  * [mine] 是这次记录的逐题结果，有值时多显示一行「你的答案 / 对错」。
  */
 class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
+    var completedRecordId = 0L
 
     private val items = ArrayList<Question>()
     private var mine: Map<Long, AnswerResult> = emptyMap()
@@ -166,6 +187,17 @@ class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
         val b = holder.binding
         val ctx = holder.itemView.context
         val expanded = q.id == expandedId
+        val night = com.lytree.qbank.ui.settings.SettingsExamPrefs.isNight(ctx)
+        val reviewed = completedRecordId > 0 && mine.containsKey(q.id)
+        val expandable = q.material.isNotBlank() || (reviewed && q.analysis.isNotBlank())
+        b.tvToggle.visibility = if (expandable) View.VISIBLE else View.GONE
+        b.icToggle.visibility = b.tvToggle.visibility
+        (b.tvToggle.parent as View).visibility = if (expandable || reviewed) View.VISIBLE else View.GONE
+        b.tvAnswer.visibility = if (reviewed) View.VISIBLE else View.GONE
+        b.btnLesson.visibility = if (reviewed) View.VISIBLE else View.GONE
+        b.btnLesson.setOnClickListener {
+            if (reviewed) ctx.startActivity(com.lytree.qbank.ui.LessonPlayerActivity.intent(ctx, q.id, completedRecordId, allowAnswers = true))
+        }
 
         b.tvType.text = q.typeLabel
         b.tvMeta.text = buildString {
@@ -181,7 +213,7 @@ class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
             b.tvStem.visibility = View.GONE
             b.tvStem.text = ""
             b.stemRich.visibility = View.VISIBLE
-            MaterialRenderer.renderStemRich(ctx, b.stemRich, q.stem, night = false)
+            MaterialRenderer.renderStemRich(ctx, b.stemRich, q.stem, night = night)
         } else {
             b.stemRich.visibility = View.GONE
             b.stemRich.removeAllViews()
@@ -236,7 +268,7 @@ class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
             val tag = q.material.hashCode()
             if (b.materialContent.tag != tag) {
                 b.materialContent.removeAllViews()
-                MaterialRenderer.render(ctx, b.materialContent, q.material, night = false)
+                MaterialRenderer.render(ctx, b.materialContent, q.material, night = night)
                 b.materialContent.tag = tag
             }
         } else {
@@ -248,7 +280,7 @@ class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
         }
 
         // 解析：公式 / 表格 / 图片走原生富文本，普通文本仍保留「解析：」前缀背景
-        if (expanded && q.analysis.isNotBlank()) {
+        if (reviewed && expanded && q.analysis.isNotBlank()) {
             b.analysisRich.visibility = View.VISIBLE
             b.tvAnalysis.visibility = View.GONE
             if (b.analysisRich.tag != q.analysis) {
@@ -257,13 +289,13 @@ class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
                 b.tvAnalysis.visibility = if (rich) View.GONE else View.VISIBLE
                 if (rich) {
                     MaterialRenderer.render(
-                        ctx, b.analysisRich, q.analysis, night = false,
+                        ctx, b.analysisRich, q.analysis, night = night,
                         baseFontSp = 13f,
                     )
                 } else {
                     b.analysisRich.addView(
                         com.lytree.qbank.ui.render.MathRenderer.buildParagraph(
-                            ctx, "解析：${q.analysis}", night = false, fontSp = 13f,
+                            ctx, "解析：${q.analysis}", night = night, fontSp = 13f,
                         )
                     )
                 }
@@ -282,6 +314,11 @@ class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
         // chevron 默认朝右：收起 = 朝右，展开 = 朝下
         b.icToggle.rotation = if (expanded) 90f else 0f
 
+        if (!expandable) {
+            holder.itemView.setOnClickListener(null)
+            holder.itemView.isClickable = false
+            return
+        }
         holder.itemView.setOnClickListener {
             val pos = holder.bindingAdapterPosition
             if (pos == RecyclerView.NO_POSITION) return@setOnClickListener

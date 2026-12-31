@@ -90,7 +90,7 @@ export function noteActionHtml(hasNote: boolean): string {
  *
  * - 预览（不传 mark）：只有形状差异——多选方角、判断勾叉；
  * - 解析 / 记录（传 mark）：粉笔三态——选对的绿实心、错选红实心、
- *   没选到的正确答案绿描边，其余素色。
+ *   没选到的正确答案同样为绿实心，其余素色；标记语义供读屏。
  */
 export function optionListHtml(q: QuestionLike, mark?: OptionMark): string {
   if (!hasChoiceOptions(q.type)) return ''
@@ -113,9 +113,11 @@ export function optionListHtml(q: QuestionLike, mark?: OptionMark): string {
     const picked = picks.includes(k)
     // 三态优先级：自己选对了 > 答案本身 > 自己错选。没标记时一律素色
     const state = !mark ? '' : picked && inAnswer ? 'right' : inAnswer ? 'ans-only' : picked ? 'wrong' : ''
+    const status = state === 'right' ? '已选，正确答案' : state === 'ans-only' ? '正确答案' : state === 'wrong' ? '已选，错误答案' : ''
+    const label = status ? ` role="img" aria-label="${esc(o.key)}，${status}"` : ''
     return (
       `<div class="pv-opt${state ? ` ${state}` : ''}">` +
-      `<span class="pv-key">${glyphOf(q.type, o.key)}</span>` +
+      `<span class="pv-key"${label}>${glyphOf(q.type, o.key)}</span>` +
       `<span class="pv-text">${renderInline(o.text)}</span>` +
       '</div>'
     )

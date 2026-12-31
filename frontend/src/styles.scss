@@ -1,8 +1,58 @@
 @use './features/lesson/lesson-deck.scss';
 
+.lc-studio, .lc-player, .lc-missing {
+  --lecture-color-0: #F2F2F7;
+  --lecture-color-1: #fff;
+  --lecture-color-2: #1C1C1E;
+  --lecture-color-3: #62626D;
+  --lecture-color-4: #D9D9E0;
+  --lecture-color-5: #EDEDF3;
+  --lecture-color-6: #0062CE;
+  --lecture-color-7: #E4EFFD;
+  --lecture-color-8: #2C2C2E;
+  --lecture-color-9: #B9B9C0;
+  --lecture-color-10: #48484A;
+  --lecture-color-11: #242426;
+  --lecture-color-12: #8FC4FF;
+  --lecture-color-13: #15202B;
+  --lecture-color-14: #263B51;
+  --lecture-color-15: #d4d9e0;
+  --lecture-color-16: #F7FAFE;
+  --lecture-color-17: #18212B;
+  --lecture-color-18: #FFFFFF;
+  --lecture-color-19: #005ABF;
+  --lecture-color-20: #E3EFFD;
+  --lecture-color-21: #D6DFE9;
+  --lecture-color-22: #0001;
+  --lecture-color-23: #F5F2FA;
+  --lecture-color-24: #FFFCFF;
+  --lecture-color-25: #23212B;
+  --lecture-color-26: #5B4A83;
+  --lecture-color-27: #EEE7F8;
+  --lecture-color-28: #D8D0E8;
+  --lecture-color-29: #14171D;
+  --lecture-color-30: #222731;
+  --lecture-color-31: #F3F4F6;
+  --lecture-color-32: #ADC8FB;
+  --lecture-color-33: #303D54;
+  --lecture-color-34: #424B5B;
+  --lecture-color-35: #101216;
+  --lecture-color-36: #20242C;
+  --lecture-color-37: #F2F4F8;
+  --lecture-color-38: #404752;
+  --lecture-color-39: #C0C7D3;
+  --lecture-color-40: #364E72;
+  --lecture-color-41: #434851;
+  --lecture-color-42: #262B34;
+  --lecture-color-43: #0004;
+  --lecture-color-44: #555B66;
+  --lecture-color-45: #E4E9F2;
+  --lecture-color-46: #D8E7FF;
+}
+
 // =============================================================================
 // Fenbi Web — Apple HIG compact / learner color system
-// Neutral solid content, pale lavender actions, muted semantic answer feedback.
+// Neutral solid content, blue actions, muted semantic answer feedback.
 // Shared CSS tokens are the only source for component UI colors.
 // Old atmosphere IDs remain compatible with saved preferences.
 // =============================================================================
@@ -12,50 +62,50 @@ $font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
   "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
 $font-code: "JetBrains Mono", "Roboto Mono", Menlo, Monaco, Consolas, monospace;
 
-// ---- 亮色令牌：低对比冷灰表面 + 淡紫强调 + 清晰正文 ----
-$bg-layout: #f2f2f6;
+// ---- 亮色令牌：低对比冷灰表面 + 蓝色强调 + 清晰正文 ----
+$bg-layout: #f2f2f7;
 $bg-container: #ffffff;
 $bg-elevated: #ffffff;
 /* 画布内衬：嵌套容器 / 表头 / 悬停底，比画布再深一档 */
-$bg-sunken: #f6f6f9;
+$bg-sunken: #e5e5ea;
 /* 交互填充：中性悬停与按下、主色仅用于选择和焦点 */
 $bg-fill: rgba(34, 34, 40, .045);
 $bg-fill-strong: rgba(34, 34, 40, .08);
 $bg-mask: rgba(34, 27, 46, .45);
 
-$text: #222228;
-$text-secondary: #5d5d67;
+$text: #1c1c1e;
+$text-secondary: #58585f;
 /* 三级文字承载计数 / 卷次等可用信息：必须过 WCAG AA */
-$text-tertiary: #666671;
+$text-tertiary: #58585f;
 /* 四级：元信息和提示在白色、灰色和浅蓝背景上保持可读 */
-$text-meta: #666671;
+$text-meta: #58585f;
 /* 装饰：占位、chevron、拖拽把手（与 App 保持同一语义色） */
-$text-placeholder: #666671;
+$text-placeholder: #58585f;
 
-$border: #dcdce3;
-$border-secondary: #e9e9ef;
+$border: #d1d1d6;
+$border-secondary: #dedee3;
 
-$primary: #654e92;
-$primary-hover: #58427f;
-$primary-active: #4b366e;
-$primary-bg: #eee7f8;
-$primary-border: #ad96d0;
+$primary: #0062ce;
+$primary-hover: #0055b8;
+$primary-active: #00479e;
+$primary-bg: #e3effd;
+$primary-border: #0062ce;
 
 /* 判分与作答状态色：与 App 端 fb_success / fb_danger / fb_warning 同值（跨端同一份记录不能变色） */
-$success: #21654c;
+$success: #176b40;
 $success-bg: #e7f2ec;
 $success-border: #9bb9a9;
-$success-text: #21654c;
+$success-text: #176b40;
 
-$warning: #875c25;
+$warning: #875300;
 $warning-bg: #f9f1df;
 $warning-border: #d8c49d;
-$warning-text: #875c25;
+$warning-text: #875300;
 
-$error: #9b4354;
+$error: #b42331;
 $error-bg: #f7e9ed;
 $error-border: #c4a1ab;
-$error-text: #9b4354;
+$error-text: #b42331;
 
 /* 中性阴影：不带品牌色偏色 */
 $shadow: 0 2px 8px rgba(0, 0, 0, .05), 0 8px 24px -18px rgba(0, 0, 0, .18);
@@ -78,10 +128,10 @@ $shadow-tertiary: 0 12px 28px -18px rgba(0, 0, 0, .22), 0 4px 12px -8px rgba(0, 
 :root {
   // Canonical print/export paper tokens; on-screen presentation materials adapt to theme.
   --lecture-stage: #ececef;
-  --lecture-stage-end: #f2f2f6;
-  --lecture-canvas: #e9e9ef;
-  --lecture-canvas-end: #f6f6f9;
-  --lecture-frame-line: #dcdce3;
+  --lecture-stage-end: #f2f2f7;
+  --lecture-canvas: #dedee3;
+  --lecture-canvas-end: #e5e5ea;
+  --lecture-frame-line: #d1d1d6;
   --lecture-frame-shadow: #26202e14;
   --lecture-blackout: #000;
   --lecture-spotlight-mask: rgba(16,18,26,.78);
@@ -126,7 +176,7 @@ $shadow-tertiary: 0 12px 28px -18px rgba(0, 0, 0, .22), 0 4px 12px -8px rgba(0, 
   --surface-1: var(--bg-sunken);
   --surface-2: var(--bg-container);
   --surface-3: var(--bg-elevated);
-  --surface-4: #eaeaf0;
+  --surface-4: #e5e5ea;
 
   --text: #{$text};
   --text-secondary: #{$text-secondary};
@@ -138,18 +188,18 @@ $shadow-tertiary: 0 12px 28px -18px rgba(0, 0, 0, .22), 0 4px 12px -8px rgba(0, 
 
   --border: #{$border};
   --border-secondary: #{$border-secondary};
-  --border-strong: #b0aeb9;
+  --border-strong: #76767f;
 
   --primary: #{$primary};
   --primary-hover: #{$primary-hover};
   --primary-active: #{$primary-active};
-  /* 主操作淡紫；强调色与主要按钮填充分离。 */
-  --button-primary: #e2d7f5;
-  --button-primary-hover: #d5c4ef;
-  --button-primary-active: #c9b5e8;
-  --button-on-primary: #3d2b60;
-  --button-primary-outline: #8469a8;
-  --primary-solid: #654e92;
+  /* 主操作蓝色，按交互状态区分。 */
+  --button-primary: #0062ce;
+  --button-primary-hover: #0055b8;
+  --button-primary-active: #00479e;
+  --button-on-primary: #ffffff;
+  --button-primary-outline: #0062ce;
+  --primary-solid: #0062ce;
 
   --primary-solid-hover: #{$primary-hover};
   --primary-solid-active: #{$primary-active};
@@ -158,7 +208,7 @@ $shadow-tertiary: 0 12px 28px -18px rgba(0, 0, 0, .22), 0 4px 12px -8px rgba(0, 
   --on-primary: #ffffff;
 
   /* 高对比中性色：CTA / 一级标题 / 大数字 */
-  --ink-deep: #222228;
+  --ink-deep: #1c1c1e;
   --ink-deep-hover: #3b3942;
   --ink-deep-active: #17171c;
   --on-ink-deep: #ffffff;
@@ -185,7 +235,7 @@ $shadow-tertiary: 0 12px 28px -18px rgba(0, 0, 0, .22), 0 4px 12px -8px rgba(0, 
   --danger-soft: var(--error-bg);
   --text-disabled: #91919a;
   --text-on-accent: var(--on-primary);
-  --text-on-dark: #222228;
+  --text-on-dark: #1c1c1e;
   /* 语义实心填充与文字搭配保持可读；解析专用背景更柔和。 */
   --on-success: #ffffff;
   --on-error: #ffffff;
@@ -196,21 +246,25 @@ $shadow-tertiary: 0 12px 28px -18px rgba(0, 0, 0, .22), 0 4px 12px -8px rgba(0, 
   /* 题面与组件专用：取色对齐 App 端题面令牌 */
   --tag-bg: var(--primary-bg);
   --tag-text: var(--primary);
-  --circle-stroke: #c3becd;
+  --circle-stroke: #76767f;
+  --option-badge-stroke: #76767f;
+  --option-badge-correct: #087b69;
+  --option-badge-wrong: #c13e4e;
+  --option-badge-on-result: #ffffff;
   --circle-text: var(--text-secondary);
   --circle-fill: var(--primary-solid);
   --circle-on: var(--on-primary);
-  --circle-crossed-fill: #eaeaf0;
-  --circle-crossed-text: #666671;
-  --material-bg: #f6f6f9;
+  --circle-crossed-fill: #e5e5ea;
+  --circle-crossed-text: #58585f;
+  --material-bg: #e5e5ea;
   --material-panel: var(--bg-container);
-  --tree-rail: #ad96d0;
+  --tree-rail: #0062ce;
   --tree-node-fill: var(--bg-container);
   --table-header-bg: var(--bg-sunken);
   --table-line: var(--border);
   --marked: #c4a47c;
   --favorite: #c4a47c;
-  --chart-1: #82739f;
+  --chart-1: #0062ce;
   --chart-2: #c0a384;
   --chart-3: #709987;
   --chart-4: #789ca2;
@@ -232,8 +286,8 @@ $shadow-tertiary: 0 12px 28px -18px rgba(0, 0, 0, .22), 0 4px 12px -8px rgba(0, 
   --surface-glass-strong: #f7f7fa;
   --surface-backdrop: rgba(242, 242, 246, .82);
   --surface-rim: rgba(255, 255, 255, .85);
-  --selection-bg: #eee7f8;
-  --selection-text: #3d2b60;
+  --selection-bg: #e3effd;
+  --selection-text: var(--text);
   --scrollbar-track: transparent;
   --scrollbar-thumb: #c5c4cd;
   --scrollbar-thumb-hover: #a8a5b3;
@@ -245,8 +299,8 @@ $shadow-tertiary: 0 12px 28px -18px rgba(0, 0, 0, .22), 0 4px 12px -8px rgba(0, 
   --gradient-ink: linear-gradient(140deg, #141414 0%, #262626 55%, #141414 100%);
   --gradient-gold: linear-gradient(135deg, #f6ead6 0%, #c4a47c 100%);
 
-  --focus-ring: 0 0 0 3px rgba(151, 125, 189, .35);
-  --primary-glow: 0 10px 24px -14px rgba(101, 78, 146, .36);
+  --focus-ring: 0 0 0 3px rgba(0, 98, 206, .35);
+  --primary-glow: 0 10px 24px -14px rgba(0, 98, 206, .36);
   --ink-glow: 0 12px 28px -16px rgba(0, 0, 0, .65);
 
   --control-h: 36px;
@@ -311,86 +365,86 @@ $shadow-tertiary: 0 12px 28px -18px rgba(0, 0, 0, .22), 0 4px 12px -8px rgba(0, 
 /* 柔和深色：画布与内容采用低对比深灰，状态用低饱和语义反馈。 */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --question-panel: #202025;
-  --lecture-stage: #1b1b1f;
-  --lecture-stage-end: #202025;
-  --lecture-canvas: #242429;
-  --lecture-canvas-end: #29292f;
-  --lecture-frame-line: #414149;
+  --question-panel: #1c1c1e;
+  --lecture-stage: #1c1c1e;
+  --lecture-stage-end: #1c1c1e;
+  --lecture-canvas: #2c2c2e;
+  --lecture-canvas-end: #242426;
+  --lecture-frame-line: #48484a;
   --lecture-frame-shadow: #11111640;
-  --lecture-display-paper: #242429;
-  --lecture-display-grid: #35353d;
-  --lecture-display-dots: #414149;
+  --lecture-display-paper: #2c2c2e;
+  --lecture-display-grid: #404042;
+  --lecture-display-dots: #48484a;
   --lecture-display-ink-filter: contrast(.35) brightness(2);
-  --lecture-visible-ink: #e6e5e9;
+  --lecture-visible-ink: #f2f2f7;
 
-  --bg-layout: #1b1b1f;
-  --bg-container: #242429;
+  --bg-layout: #1c1c1e;
+  --bg-container: #2c2c2e;
   --bg-elevated: #303036;
-  --bg-sunken: #29292f;
+  --bg-sunken: #242426;
   --bg-fill: rgba(255, 255, 255, .06);
   --bg-fill-strong: rgba(255, 255, 255, .12);
   --bg-mask: rgba(14, 14, 18, .67);
 
   --surface-0: var(--bg-layout);
-  --surface-1: #202025;
+  --surface-1: #1c1c1e;
   --surface-2: var(--bg-container);
   --surface-3: var(--bg-elevated);
   --surface-4: #303036;
 
-  --text: #e6e5e9;
-  --text-secondary: #b8b6bf;
-  --text-tertiary: #a19fa9;
-  --text-meta: #a19fa9;
-  --text-placeholder: #a19fa9;
+  --text: #f2f2f7;
+  --text-secondary: #b9b9c0;
+  --text-tertiary: #b9b9c0;
+  --text-meta: #b9b9c0;
+  --text-placeholder: #b9b9c0;
   --text-quaternary: var(--text-placeholder);
   --text-disabled: #898791;
-  --text-on-accent: #241b35;
-  --text-on-dark: #1b1b1f;
-  --on-success: #1b1b1f;
-  --on-error: #1b1b1f;
-  --on-warning: #1b1b1f;
+  --text-on-accent: #15202b;
+  --text-on-dark: #1c1c1e;
+  --on-success: #1c1c1e;
+  --on-error: #1c1c1e;
+  --on-warning: #1c1c1e;
 
-  --border: #414149;
+  --border: #48484a;
   /* 卡片与内嵌面板强制 1px 光学边界；#242424 在 #212121 上几乎不可见。 */
-  --border-secondary: #35353d;
-  --border-subtle: #35353d;
+  --border-secondary: #404042;
+  --border-subtle: #404042;
   --border-strong: #55535f;
-  --border-stronger: #686674;
+  --border-stronger: #8d8d96;
 
-  --primary: #c7b8e8;
-  --primary-hover: #d4c5ef;
-  --primary-active: #c0aee1;
-  --button-primary: #c6b4ee;
-  --button-primary-hover: #d4c5f5;
-  --button-primary-active: #b6a3dc;
-  --button-on-primary: #241b35;
-  --button-primary-outline: #a994d6;
-  --primary-solid: #c6b4ee;
+  --primary: #8fc4ff;
+  --primary-hover: #a6d1ff;
+  --primary-active: #79b6f1;
+  --button-primary: #8fc4ff;
+  --button-primary-hover: #a6d1ff;
+  --button-primary-active: #79b6f1;
+  --button-on-primary: #15202b;
+  --button-primary-outline: #99c9ff;
+  --primary-solid: #8fc4ff;
 
-  --primary-solid-hover: #d4c5f5;
-  --primary-solid-active: #b6a3dc;
-  --primary-bg: #353044;
-  --primary-border: #82769d;
-  --on-primary: #241b35;
+  --primary-solid-hover: #a6d1ff;
+  --primary-solid-active: #79b6f1;
+  --primary-bg: #263b51;
+  --primary-border: #8fc4ff;
+  --on-primary: #15202b;
 
-  --ink-deep: #e6e5e9;
+  --ink-deep: #f2f2f7;
   --ink-deep-hover: #f1f0f3;
   --ink-deep-active: #d1cfd7;
-  --on-ink-deep: #1b1b1f;
+  --on-ink-deep: #1c1c1e;
 
-  --success: #b0cbbb;
+  --success: #9ad5ac;
   --success-bg: #293730;
   --success-border: #52685b;
-  --success-text: #b0cbbb;
-  --warning: #e6c493;
+  --success-text: #9ad5ac;
+  --warning: #f3c687;
   --warning-bg: #383127;
   --warning-border: #6c5941;
-  --warning-text: #e6c493;
-  --error: #d4aeb4;
+  --warning-text: #f3c687;
+  --error: #f3a7ad;
   --error-bg: #372d32;
   --error-border: #74565f;
-  --error-text: #d4aeb4;
+  --error-text: #f3a7ad;
   --info: var(--primary);
   --info-bg: var(--primary-bg);
   --info-border: var(--primary-border);
@@ -403,20 +457,24 @@ $shadow-tertiary: 0 12px 28px -18px rgba(0, 0, 0, .22), 0 4px 12px -8px rgba(0, 
   --tag-bg: var(--primary-bg);
   --tag-text: var(--primary);
   --circle-stroke: #55535f;
+  --option-badge-stroke: #8d8d96;
+  --option-badge-correct: #286e61;
+  --option-badge-wrong: #a03e49;
+  --option-badge-on-result: #ffffff;
   --circle-text: var(--text-secondary);
   --circle-fill: var(--primary-solid);
   --circle-on: var(--on-primary);
   --circle-crossed-fill: #303036;
-  --circle-crossed-text: #a19fa9;
-  --material-bg: #242429;
-  --material-panel: #242429;
+  --circle-crossed-text: #b9b9c0;
+  --material-bg: #2c2c2e;
+  --material-panel: #2c2c2e;
   --tree-rail: #55535f;
   --tree-node-fill: var(--bg-container);
-  --table-header-bg: #29292f;
+  --table-header-bg: #242426;
   --table-line: var(--border-secondary);
   --marked: #e0b075;
   --favorite: #ebd4ae;
-  --chart-1: #a49bb9;
+  --chart-1: #8fc4ff;
   --chart-2: #c0aa90;
   --chart-3: #8aad9c;
   --chart-4: #83a2a8;
@@ -426,23 +484,23 @@ $shadow-tertiary: 0 12px 28px -18px rgba(0, 0, 0, .22), 0 4px 12px -8px rgba(0, 
   --shadow-secondary: 0 8px 24px rgba(0, 0, 0, .5), 0 30px 70px -30px rgba(0, 0, 0, .7);
   --shadow-tertiary: 0 16px 40px rgba(0, 0, 0, .7), 0 4px 16px -8px rgba(0, 0, 0, .6);
 
-  --surface-glass: #2b2b31;
-  --surface-glass-strong: #2b2b31;
+  --surface-glass: #2c2c2e;
+  --surface-glass-strong: #2c2c2e;
   --surface-backdrop: rgba(27, 27, 31, .82);
   --surface-rim: rgba(255, 255, 255, .10);
-  --selection-bg: #40384e;
-  --selection-text: #e6e5e9;
+  --selection-bg: #35495d;
+  --selection-text: #f2f2f7;
   --scrollbar-track: transparent;
-  --scrollbar-thumb: #414149;
-  --scrollbar-thumb-hover: #686674;
+  --scrollbar-thumb: #48484a;
+  --scrollbar-thumb-hover: #8d8d96;
   --gradient-mist: var(--bg-layout);
   --gradient-rim: linear-gradient(180deg, rgba(255, 255, 255, .10) 0%, rgba(255, 255, 255, .03) 100%);
   --gradient-accent: var(--primary-solid);
   --gradient-ink: var(--ink-deep);
   --gradient-gold: linear-gradient(135deg, #3d2e17 0%, #ebd4ae 100%);
 
-  --focus-ring: 0 0 0 3px rgba(181, 162, 223, .36);
-  --primary-glow: 0 12px 28px -14px rgba(181, 162, 223, .34);
+  --focus-ring: 0 0 0 3px rgba(153, 201, 255, .36);
+  --primary-glow: 0 12px 28px -14px rgba(143, 196, 255, .34);
   --ink-glow: 0 12px 28px -14px rgba(0, 0, 0, .6);
 
   --ambient-1: rgba(130, 115, 159, .08);
@@ -3830,22 +3888,18 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
   &.on {
     .pv-key { background: var(--primary-solid); border-color: var(--primary-solid); color: var(--on-primary); }
-    .pv-text { color: var(--primary); font-weight: 500; }
-    background: var(--primary-bg);
-    border-color: var(--primary-border);
+    .pv-text { color: var(--text); }
+    background: transparent;
+    border-color: transparent;
   }
 
   /* 解析三态仅标记答案徽标；正文、外框和行底始终保持中性。 */
-  &.right {
-    .pv-key { background: var(--success); border-color: var(--success); color: var(--on-success); }
+  &.right, &.ans-only {
+    .pv-key { background: var(--option-badge-correct); border-color: var(--option-badge-correct); color: var(--option-badge-on-result); }
   }
 
   &.wrong {
-    .pv-key { background: var(--error); border-color: var(--error); color: var(--on-error); }
-  }
-
-  &.ans-only {
-    .pv-key { background: var(--bg-container); border-color: var(--success); border-width: 1.5px; color: var(--success-text); }
+    .pv-key { background: var(--option-badge-wrong); border-color: var(--option-badge-wrong); color: var(--option-badge-on-result); }
   }
 }
 
@@ -8205,7 +8259,11 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   background: transparent;
   box-shadow: none;
   &:disabled:not(.on) { color: var(--text); background: transparent; border-color: transparent; }
-  &:hover:not(:disabled, .on) { background: var(--bg-layout); }
+  &:hover:not(:disabled, .on), &:active:not(:disabled) { background: transparent; border-color: transparent; }
+  &:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .pv-key { width:34px; height:34px; background:transparent; border-color:var(--option-badge-stroke); color:var(--text-secondary); }
+  &.on .pv-key { background:var(--primary-solid); border-color:var(--primary-solid); color:var(--on-primary); }
+  align-items:center;
   font: inherit;
   text-align: left;
   cursor: pointer;

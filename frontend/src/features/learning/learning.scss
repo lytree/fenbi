@@ -1,4 +1,4 @@
-/* 学习工作台：仅使用 styles.scss 的雾白紫令牌；不引入第二套组件库。 */
+/* 学习工作台复用 styles.scss 的共享主题。 */
 
 .learning-app {
   min-height: 100vh;
@@ -190,6 +190,9 @@
 .ll-review-content b { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 14px; line-height: 1.65; }
 .ll-review-content small { display: block; margin-top: 6px; color: var(--text-tertiary); font-size: 11px; }
 .ll-review-actions { display: flex; gap: 7px; flex-shrink: 0; }
+.ll-pick-review { display:inline-flex; align-items:center; gap:6px; min-height:44px; cursor:pointer; }
+.ll-pick-review input { width:18px; height:18px; accent-color:var(--primary); }
+.ll-review-actions:has(.ll-pick-review) { align-items:center; flex-wrap:wrap; }
 
 /* ---------------- 答题 ---------------- */
 .learning-exam {

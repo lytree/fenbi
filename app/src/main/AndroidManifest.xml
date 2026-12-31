@@ -64,6 +64,7 @@
             android:theme="@style/Theme.QBank.Popup" />
         <activity android:name=".ui.record.PrivateMixedTransferActivity" android:exported="false" />
         <activity android:name=".ui.ReportActivity" android:exported="false" />
+        <activity android:name=".ui.paper.PaperDetailActivity" android:exported="false" />
         <activity android:name=".ui.paper.PrivatePaperPracticeActivity" android:exported="false" />
         <activity android:name=".ui.essay.EssayPrivatePagesActivity" android:exported="false" />
         <activity android:name=".ui.essay.EssayStudyToolsActivity" android:exported="false" />

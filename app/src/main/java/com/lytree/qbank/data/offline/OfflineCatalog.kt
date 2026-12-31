@@ -21,6 +21,7 @@ data class CatalogPaper(
     val contentHash: String = "",
     val questionCount: Int = 0,
     val missingAnswers: Int = 0,
+    val subjectiveCount: Int? = null,
 )
 
 /** 服务端目录里的一个组（导入标题）。 */

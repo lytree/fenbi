@@ -76,6 +76,9 @@ public sealed partial class ImportViewModel : ObservableObject
 
     public bool IsEmpty => Items.Count == 0;
 
+    private readonly List<ImportItem> _pending = [];
+    public bool CanStart => !Busy && _pending.Count > 0;
+
     /// <summary>当前导入走的通道：本地 CLI / 远程 HTTP。</summary>
     [ObservableProperty]
     private string _modeText = "";
@@ -89,7 +92,11 @@ public sealed partial class ImportViewModel : ObservableObject
 
     public string BusyText => Busy ? "正在处理，请稍候…" : "";
 
-    partial void OnBusyChanged(bool value) => OnPropertyChanged(nameof(BusyText));
+    partial void OnBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(BusyText));
+        OnPropertyChanged(nameof(CanStart));
+    }
 
     private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
@@ -104,23 +111,54 @@ public sealed partial class ImportViewModel : ObservableObject
     {
         if (Busy) return;
         var paths = await Ui.PickFilesAsync();
-        if (paths.Count == 0) return;
-
-        var added = new List<ImportItem>();
+        if (Busy || paths.Count == 0) return;
         foreach (var path in paths)
         {
+            if (_pending.Any(p => string.Equals(p.FilePath, path, StringComparison.OrdinalIgnoreCase))) continue;
             var item = new ImportItem(path);
             Items.Add(item);
-            added.Add(item);
+            var problem = ValidateSelection(item);
+            item.IsError = problem != null;
+            item.Status = problem == null ? "等待导入" : "校验失败";
+            item.Message = problem ?? "文件初检通过";
+            if (problem == null) _pending.Add(item);
         }
-        await ProcessItemsAsync(added);
+        OnPropertyChanged(nameof(CanStart));
+    }
+
+    public static string? ValidateSelection(ImportItem item)
+    {
+        if (item.KindText == "系统备份包") return "请到设置导入系统备份";
+        if (item.KindText == "做题包") return "请到批改页导入做题包";
+        if (item.KindText is "文件" or "未知包" || Path.GetExtension(item.FilePath).Equals(".json", StringComparison.OrdinalIgnoreCase))
+            return "无法识别的题库文件";
+        try
+        {
+            using var file = File.OpenRead(item.FilePath);
+            return file.Length == 0 ? "文件为空" : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "无法读取文件，请检查路径和访问权限";
+        }
+    }
+
+    [RelayCommand]
+    private async Task StartImportAsync()
+    {
+        if (!CanStart) return;
+        var batch = _pending.ToArray();
+        _pending.Clear();
+        await ProcessItemsAsync(batch);
     }
 
     [RelayCommand]
     private void Clear()
     {
         if (Busy) return;
+        _pending.Clear();
         Items.Clear();
+        OnPropertyChanged(nameof(CanStart));
     }
 
     /// <summary>测试 / 外部入口：直接导入一批本地路径。</summary>
@@ -186,7 +224,8 @@ public sealed partial class ImportViewModel : ObservableObject
                 return;
             }
 
-            foreach (var item in items) await ProcessItemAsync(gateway, item);
+            var name = items.Count == 1 && !string.IsNullOrWhiteSpace(PaperName) ? PaperName.Trim() : null;
+            foreach (var item in items) await ProcessItemAsync(gateway, item, name);
         }
         finally
         {
@@ -194,7 +233,7 @@ public sealed partial class ImportViewModel : ObservableObject
         }
     }
 
-    private async Task ProcessItemAsync(IImportGateway gateway, ImportItem item)
+    private async Task ProcessItemAsync(IImportGateway gateway, ImportItem item, string? name)
     {
         item.IsError = false;
         item.IsDone = false;
@@ -206,7 +245,7 @@ public sealed partial class ImportViewModel : ObservableObject
 
         try
         {
-            var result = await gateway.ImportFileAsync(item.FilePath, PaperNameFor(), progress);
+            var result = await gateway.ImportFileAsync(item.FilePath, name, progress);
             if (!result.Ok)
                 throw new InvalidOperationException(result.Error ?? "导入失败");
 
@@ -222,16 +261,6 @@ public sealed partial class ImportViewModel : ObservableObject
             item.Message = ex.Message;
             _log.Warn(LogSources.Admin, $"导入失败 {item.Name}: {ex.Message}");
         }
-    }
-
-    /// <summary>
-    /// 只有「一次只导一个文件、并且填了试卷名」时才覆盖名字；
-    /// 其余情况交给后端用文件名 / 压缩包名，和旧行为一致。
-    /// </summary>
-    private string? PaperNameFor()
-    {
-        var typed = PaperName.Trim();
-        return Items.Count == 1 && typed.Length > 0 ? typed : null;
     }
 
     // ---------------------------------------------------------------- 小工具

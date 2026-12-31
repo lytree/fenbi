@@ -126,6 +126,12 @@ export interface EditorPaper {
 }
 
 export interface SetPaperInfo {
+  serverGid?: string
+  published?: boolean
+  durationMin?: number
+  totalScore?: number
+  sourceKind?: string | null
+  subjectiveCount?: number
   id: number
   name: string
   questionCount: number

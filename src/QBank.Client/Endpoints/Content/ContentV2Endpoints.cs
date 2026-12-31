@@ -49,6 +49,7 @@ public static class ContentV2Endpoints
                 p.TotalScore, p.Profile, p.ConfigJson, p.SourceKind, p.ExamYear, p.ExamRegion,
                 p.ContentRev, disabled = p.Disabled != 0, p.Rev, p.UpdatedAt, p.Published, p.AllowDownload,
                 questionCount = db.Questions.Count(q => q.PaperGid == p.Gid && q.Disabled == 0),
+                subjectiveCount = db.Questions.Count(q => q.PaperGid == p.Gid && q.Disabled == 0 && q.Type == "subjective"),
                 missingAnswers = db.Questions.Count(q => q.PaperGid == p.Gid && q.Disabled == 0 && q.Answer.Trim() == "") })
             .ToListAsync();
         var completeRubrics = (await ScoringBasisCounts.ValidBlankAnswers(db.Questions.AsNoTracking().Where(q =>

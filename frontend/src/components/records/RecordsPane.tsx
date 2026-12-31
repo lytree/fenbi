@@ -53,8 +53,27 @@ const fmtDuration = (sec: number): string => {
   return h > 0 ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`
 }
 
-const accuracy = (r: { total: number; correct: number }): number =>
-  r.total > 0 ? Math.round((r.correct / r.total) * 100) : 0
+const isGraded = (a: RecordAnswer) =>
+  !!a.userAnswer.trim() && !a.pending && !a.pendingReview
+
+const rate = (correct: number, graded: number) =>
+  graded > 0 ? Math.round(correct / graded * 100) + '%' : '—'
+
+function results(r: RecordInfo & { answers?: RecordAnswer[] }) {
+  if (r.answers) {
+    const graded = r.answers.filter(isGraded)
+    return {
+      wrong: String(graded.filter(a => !a.correct && !a.partial).length),
+      accuracy: rate(graded.filter(a => a.correct).length, graded.length),
+    }
+  }
+  // 汇总接口没有提供待评、待补答案与未答的交集，不能用总题数反推错题。
+  if (r.pendingReview || r.pendingAnswer || !Number.isInteger(r.answered) ||
+      r.answered < r.correct + (r.partial || 0) || r.answered > r.total) {
+    return { wrong: '—', accuracy: '—' }
+  }
+  return { wrong: String(r.answered - r.correct - (r.partial || 0)), accuracy: rate(r.correct, r.answered) }
+}
 
 const typeLabel = (t: string): string =>
   (TYPE_LABEL as Record<string, string>)[t] || t
@@ -219,11 +238,12 @@ export default defineComponent({
 
     /** 统计条：一共 / 答对 / 答错 / 正确率 / 总用时（+得分，卷面带分值才有意义） */
     const StatsBar = ({ r }: { r: RecordInfo }) => {
+      const result = results(r)
       const cells: { k: string; v: string; unit?: string; cls: string }[] = [
         { k: '一共', v: String(r.total), unit: '题', cls: 'c-primary' },
         { k: '答对', v: String(r.correct), unit: '题', cls: 'c-ok' },
-        { k: '答错', v: String(Math.max(r.total - r.correct - (r.partial || 0), 0)), unit: '题', cls: 'c-no' },
-        { k: '正确率', v: String(accuracy(r)), unit: '%', cls: 'c-primary' },
+        { k: '答错', v: result.wrong, unit: result.wrong === '—' ? '' : '题', cls: 'c-no' },
+        { k: '正确率', v: result.accuracy, cls: 'c-primary' },
         { k: '总用时', v: fmtDuration(r.durationSec), cls: 'c-primary' },
       ]
       if (r.fullScore > 0) cells.push({ k: '得分', v: String(r.score), unit: `/${r.fullScore}`, cls: 'c-ok' })
@@ -433,12 +453,15 @@ export default defineComponent({
 
     /** 「考试情况」：粉笔报告里的模块行——本卷按题型聚合，各给一行 总题数 / 答对 / 正确率 */
     const ExamCard = ({ answers }: { answers: RecordAnswer[] }) => {
-      const rows = new Map<string, { total: number; correct: number }>()
+      const rows = new Map<string, { total: number; correct: number; graded: number }>()
       for (const a of answers) {
         const t = typeLabel(a.type)
-        const r = rows.get(t) ?? { total: 0, correct: 0 }
+        const r = rows.get(t) ?? { total: 0, correct: 0, graded: 0 }
         r.total++
-        if (!a.pending && a.correct) r.correct++
+        if (isGraded(a)) {
+          r.graded++
+          if (a.correct) r.correct++
+        }
         rows.set(t, r)
       }
       return (
@@ -450,7 +473,7 @@ export default defineComponent({
               <span class="stat">
                 总题数 <b>{r.total}</b> 题
                 <span>答对 <b class="g">{r.correct}</b> 题</span>
-                <span>正确率 <b>{r.total ? Math.round((r.correct / r.total) * 100) : 0}%</b></span>
+                <span>正确率 <b>{rate(r.correct, r.graded)}</b></span>
               </span>
             </div>
           ))}
@@ -584,7 +607,7 @@ export default defineComponent({
                     <i>/{d.fullScore}</i>
                   </span>
                 )
-                : <span class="score"><b>{accuracy(d)}%</b><i>正确率</i></span>}
+                : <span class="score"><b>{results(d).accuracy}</b><i>正确率</i></span>}
               <span class="time"><b>{fmtDuration(d.durationSec)}</b>总用时</span>
             </div>
             <StatsBar r={d} />

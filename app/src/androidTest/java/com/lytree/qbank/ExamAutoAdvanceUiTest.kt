@@ -363,23 +363,24 @@ class ExamAutoAdvanceUiTest {
                     kotlin.math.abs((b.answerBlock.summary.correctGroup.top + b.answerBlock.summary.correctGroup.bottom) -
                         (b.answerBlock.summary.statsRow.top + b.answerBlock.summary.statsRow.bottom)) <= 2)
                 if (prefs.getBoolean("night_mode", false)) {
-                    assertEquals(android.graphics.Color.parseColor("#242429"),
+                    assertEquals(android.graphics.Color.parseColor("#2C2C2E"),
                         (left.background as android.graphics.drawable.ColorDrawable).color)
-                    assertEquals(android.graphics.Color.parseColor("#202025"),
+                    assertEquals(android.graphics.Color.parseColor("#1C1C1E"),
                         (pane.background as android.graphics.drawable.ColorDrawable).color)
                     val right = com.lytree.qbank.databinding.ItemOptionBinding.bind(b.optionsBox.getChildAt(0))
                     val wrong = com.lytree.qbank.databinding.ItemOptionBinding.bind(b.optionsBox.getChildAt(1))
                     fun fill(v: View): Int = ((v.background as android.graphics.drawable.RippleDrawable)
                         .getDrawable(0) as android.graphics.drawable.GradientDrawable).color!!.defaultColor
-                    assertEquals(android.graphics.Color.parseColor("#29292F"), fill(right.root))
-                    assertEquals(android.graphics.Color.parseColor("#29292F"), fill(wrong.root))
-                    assertEquals(View.VISIBLE, right.tvRevealState.visibility)
-                    assertEquals(View.VISIBLE, wrong.tvRevealState.visibility)
+                    assertEquals(android.graphics.Color.TRANSPARENT, fill(right.root))
+                    assertEquals(android.graphics.Color.TRANSPARENT, fill(wrong.root))
+                    fun badge(v: View): Int = ((v.background as android.graphics.drawable.GradientDrawable)
+                        .color!!.defaultColor)
+                    assertEquals(android.graphics.Color.parseColor("#286E61"), badge(right.tvKey))
+                    assertEquals(android.graphics.Color.parseColor("#A03E49"), badge(wrong.tvKey))
                     assertEquals(right.tvText.currentTextColor, wrong.tvText.currentTextColor)
-                    assertEquals(right.tvRevealState.currentTextColor, wrong.tvRevealState.currentTextColor)
-                    assertEquals(android.graphics.Color.parseColor("#B0CBBB"), right.tvKey.currentTextColor)
-                    assertEquals(android.graphics.Color.parseColor("#D4AEB4"), wrong.tvKey.currentTextColor)
-                    assertEquals(android.graphics.Color.parseColor("#B8B6BF"), b.tvNoteLabel.currentTextColor)
+                    assertEquals(android.graphics.Color.WHITE, right.tvKey.currentTextColor)
+                    assertEquals(android.graphics.Color.WHITE, wrong.tvKey.currentTextColor)
+                    assertEquals(android.graphics.Color.parseColor("#B9B9C0"), b.tvNoteLabel.currentTextColor)
                 }
                 val scroll = split.javaClass.getDeclaredMethod("currentScroll").apply { isAccessible = true }
                     .invoke(split) as androidx.core.widget.NestedScrollView

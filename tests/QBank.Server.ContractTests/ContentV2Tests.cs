@@ -56,8 +56,8 @@ public sealed class ContentV2Tests
         db.PaperSets.AddRange(new PaperSet { Gid = "s1", LibraryGid = "l1", Title = "1" }, new PaperSet { Gid = "s2", LibraryGid = "l2", Title = "2" });
         db.Papers.AddRange(new Paper { Gid = "p1", SetGid = "s1", Name = "公开", Published = true, AllowDownload = true },
             new Paper { Gid = "draft", SetGid = "s1", Name = "草稿" }, new Paper { Gid = "other", SetGid = "s2", Name = "别人", Published = true, AllowDownload = true });
-        db.Questions.AddRange(new Question { Gid = "q1", PaperGid = "p1", Position = 1, Material = "材料", Score = 1 },
-            new Question { Gid = "q2", PaperGid = "p1", Position = 2, Material = "材料", Disabled = 1 });
+        db.Questions.AddRange(new Question { Gid = "q1", PaperGid = "p1", Position = 1, Type = "subjective", Material = "材料", Score = 1 },
+            new Question { Gid = "q2", PaperGid = "p1", Position = 2, Type = "subjective", Material = "材料", Disabled = 1 });
         await db.SaveChangesAsync();
         var one = (await Accounts.IssueTokenAsync(db, "one", Api.Now())).AccessToken;
         var two = (await Accounts.IssueTokenAsync(db, "two", Api.Now())).AccessToken;
@@ -73,6 +73,7 @@ public sealed class ContentV2Tests
         using var catalog = await Get("/v2/catalog",one);
         var c = await catalog.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("p1", Assert.Single(c.GetProperty("papers").EnumerateArray()).GetProperty("gid").GetString());
+        Assert.Equal(1, c.GetProperty("papers")[0].GetProperty("subjectiveCount").GetInt32());
         using var editor = await Get("/v2/editor/catalog",one);
         Assert.Equal(2,(await editor.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("papers").GetArrayLength());
         using var noDraft = await Get("/v2/papers/draft/structure",one);

@@ -27,6 +27,8 @@ class DraftStrictModeTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
     private val db = QBankDb(ctx)
+    private val prefs = ctx.getSharedPreferences("exam_prefs", Context.MODE_PRIVATE)
+    private val previousBrowse = prefs.all["multi_browse"] as? Boolean
     private val suffix = System.nanoTime() % 100_000
     private val paperId = 9_986_000_000L + suffix
     private val questionId = paperId + 1
@@ -35,6 +37,9 @@ class DraftStrictModeTest {
     fun tearDown() {
         instrumentation.runOnMainSync { StrictMode.setThreadPolicy(StrictMode.ThreadPolicy.LAX) }
         UiTestSync.finishMatching { it is ExamActivity && it.intent.getLongExtra(ExamActivity.EXTRA_PAPER_ID, -1L) == paperId }
+        prefs.edit().apply {
+            if (previousBrowse == null) remove("multi_browse") else putBoolean("multi_browse", previousBrowse)
+        }.commit()
         db.writableDatabase.rawQuery("SELECT id FROM records WHERE paper_id=?", arrayOf(paperId.toString())).use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
@@ -53,6 +58,8 @@ class DraftStrictModeTest {
 
     @Test
     fun five_thousand_chars_and_submit_have_no_main_thread_disk_write() {
+        // The top submit action is only visible in multi-question mode.
+        assertTrue("Cannot select multi-question mode", prefs.edit().putBoolean("multi_browse", true).commit())
         seed()
         instrumentation.startActivitySync(
             Intent(ctx, ExamActivity::class.java)

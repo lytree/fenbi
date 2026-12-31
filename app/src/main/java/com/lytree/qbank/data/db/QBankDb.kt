@@ -3464,7 +3464,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                       IFNULL(p.download_state, 'not_downloaded'), IFNULL(p.download_size_bytes, 0),
                       IFNULL(p.download_error, ''), IFNULL(p.remote_content_rev, 0),
                       IFNULL(p.remote_rev, 0), IFNULL(p.remote_updated_at, 0),
-                      IFNULL(p.remote_content_hash, '')
+                      IFNULL(p.remote_content_hash, ''),
+                      (SELECT COUNT(*) FROM paper_questions pq3
+                         JOIN questions q3 ON q3.id = pq3.question_id
+                         WHERE pq3.paper_id = p.id AND IFNULL(q3.disabled, 0) = 0
+                           AND q3.type = 'subjective')
                FROM papers p$where
                ORDER BY $order""", args.toTypedArray()
         ).use { c ->
@@ -3492,7 +3496,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                         remoteContentRev = c.getInt(24),
                         remoteRev = c.getInt(25),
                         remoteUpdatedAt = c.getLong(26),
-                        remoteContentHash = c.getString(27).orEmpty()
+                        remoteContentHash = c.getString(27).orEmpty(),
+                        subjectiveCount = c.getInt(28),
                     ).withUpdateFlag()
                 )
             }

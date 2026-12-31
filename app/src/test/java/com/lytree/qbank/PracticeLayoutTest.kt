@@ -229,14 +229,16 @@ class PracticeLayoutTest {
         val neutral = first.tvKey.currentTextColor
         val originalFlags = first.tvText.paintFlags
         first.root.performClick()
-        assertEquals(context.getColor(R.color.fb_primary), first.tvKey.currentTextColor)
-        assertEquals(Color.TRANSPARENT, (first.tvKey.background as GradientDrawable).color?.defaultColor)
+        assertEquals(context.getColor(R.color.fb_circle_on), first.tvKey.currentTextColor)
+        assertEquals(context.getColor(R.color.fb_circle_fill), (first.tvKey.background as GradientDrawable).color?.defaultColor)
         assertEquals(context.getColor(R.color.fb_option_text), first.tvText.currentTextColor)
         assertEquals(originalFlags, first.tvText.paintFlags)
         second.root.performClick()
         assertEquals(neutral, first.tvKey.currentTextColor)
+        assertEquals(Color.TRANSPARENT, (first.tvKey.background as GradientDrawable).color?.defaultColor)
         assertEquals(context.getColor(R.color.fb_option_text), first.tvText.currentTextColor)
-        assertEquals(context.getColor(R.color.fb_primary), second.tvKey.currentTextColor)
+        assertEquals(context.getColor(R.color.fb_circle_on), second.tvKey.currentTextColor)
+        assertEquals(context.getColor(R.color.fb_circle_fill), (second.tvKey.background as GradientDrawable).color?.defaultColor)
         assertEquals(originalFlags, second.tvText.paintFlags)
     }
 
@@ -245,33 +247,46 @@ class PracticeLayoutTest {
         val b=card(true)
         val first=b.optionsBox.getChildAt(0).tag as ItemOptionBinding
         val second=b.optionsBox.getChildAt(1).tag as ItemOptionBinding
-        fun surface(item: ItemOptionBinding, expected: Int) {
+        fun surface(item: ItemOptionBinding) {
             val bg=item.root.background as android.graphics.drawable.RippleDrawable
             assertEquals(2,bg.numberOfLayers)
-            assertEquals(context.getColor(expected),(bg.getDrawable(0) as GradientDrawable).color?.defaultColor)
+            assertEquals(Color.TRANSPARENT,(bg.getDrawable(0) as GradientDrawable).color?.defaultColor)
         }
-        surface(first,R.color.fb_option_surface);surface(second,R.color.fb_option_surface)
+        fun badge(item: ItemOptionBinding, fill: Int, on: Int) {
+            assertEquals(context.getColor(fill),(item.tvKey.background as GradientDrawable).color?.defaultColor)
+            assertEquals(context.getColor(on),item.tvKey.currentTextColor)
+        }
+        surface(first);surface(second)
         first.root.performClick()
-        surface(first,R.color.fb_option_selection_bg);assertTrue(first.root.isSelected)
+        surface(first);assertTrue(first.root.isSelected)
+        badge(first,R.color.fb_circle_fill,R.color.fb_circle_on)
         assertEquals("已选",androidx.core.view.ViewCompat.getStateDescription(first.root))
         second.root.performClick()
         assertFalse(first.root.isSelected);assertTrue(second.root.isSelected)
+        surface(first);assertEquals(context.getColor(R.color.fb_circle_text),first.tvKey.currentTextColor)
+        assertEquals(Color.TRANSPARENT,(first.tvKey.background as GradientDrawable).color?.defaultColor)
+        surface(second);badge(second,R.color.fb_circle_fill,R.color.fb_circle_on)
         val review=card(true,"B")
         val correct=review.optionsBox.getChildAt(0).tag as ItemOptionBinding
         val wrong=review.optionsBox.getChildAt(1).tag as ItemOptionBinding
-        surface(correct,R.color.fb_option_surface);surface(wrong,R.color.fb_option_surface)
-        assertEquals(context.getColor(R.color.fb_success_text),correct.tvKey.currentTextColor)
-        assertEquals(context.getColor(R.color.fb_danger_text),wrong.tvKey.currentTextColor)
+        surface(correct);surface(wrong)
+        badge(correct,R.color.fb_option_badge_correct,R.color.fb_option_badge_on_result)
+        badge(wrong,R.color.fb_option_badge_wrong,R.color.fb_option_badge_on_result)
         assertEquals(correct.tvText.currentTextColor,wrong.tvText.currentTextColor)
-        assertEquals(correct.tvRevealState.currentTextColor,wrong.tvRevealState.currentTextColor)
-        assertEquals(View.VISIBLE,correct.tvRevealState.visibility)
-        assertEquals(View.VISIBLE,wrong.tvRevealState.visibility)
         assertEquals("正确答案",androidx.core.view.ViewCompat.getStateDescription(correct.root))
         assertEquals("已选，错误答案",androidx.core.view.ViewCompat.getStateDescription(wrong.root))
         assertFalse(correct.root.isClickable)
+        QuestionCardBinder.applyOptionState(second, selected = true, crossed = false, night = true, reveal = QuestionCardBinder.Reveal.NONE)
+        surface(second)
+        badge(second,R.color.fb_night_primary,R.color.fb_night_text_on_primary)
+        QuestionCardBinder.applyOptionState(second, selected = false, crossed = false, night = true, reveal = QuestionCardBinder.Reveal.RIGHT)
+        surface(second)
+        badge(second,R.color.fb_night_option_badge_correct,R.color.fb_option_badge_on_result)
+        QuestionCardBinder.applyOptionState(second, selected = true, crossed = false, night = true, reveal = QuestionCardBinder.Reveal.WRONG)
+        surface(second)
+        badge(second,R.color.fb_night_option_badge_wrong,R.color.fb_option_badge_on_result)
         QuestionCardBinder.applyOptionState(first, false, true, true)
-        surface(first,R.color.fb_night_option_surface)
-        assertEquals(View.GONE,first.tvRevealState.visibility)
+        surface(first)
         assertEquals("已排除",androidx.core.view.ViewCompat.getStateDescription(first.root))
         assertEquals(View.VISIBLE,first.ivCross.visibility)
     }

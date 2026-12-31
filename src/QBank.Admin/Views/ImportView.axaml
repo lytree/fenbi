@@ -48,7 +48,7 @@
         <TextBlock Classes="eyebrow" Text="IMPORT" />
         <TextBlock Classes="display" Text="导入" />
         <TextBlock Classes="muted" TextWrapping="Wrap"
-                   Text="把题库文件、试卷包或图片交给服务端。选中文件后自动解析并入库为新试卷；图片会先上传到服务端，再把题目里的引用改写成服务端地址。" />
+                   Text="选择文件后先检查类型和可读性。核对导入目标和队列后点击「开始导入」，服务端会解析文件、上传配图并写入题库。" />
       </StackPanel>
 
       <!-- ===== 选择文件 ===== -->
@@ -62,16 +62,17 @@
           </StackPanel>
 
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <TextBox Text="{Binding PaperName}"
+            <TextBox Text="{Binding PaperName}" IsEnabled="{Binding !Busy}"
                      PlaceholderText="新试卷名称（可选；留空用文件名）" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-              <Button Classes="btn btn-primary" Command="{Binding PickFilesCommand}"
+              <Button Classes="btn btn-secondary" Command="{Binding PickFilesCommand}"
                       IsEnabled="{Binding !Busy}">
                 <StackPanel Orientation="Horizontal" Spacing="7">
-                  <Path Classes="icon on-accent" Data="{StaticResource I.Import}" Width="13" Height="13" />
+                  <Path Classes="icon secondary" Data="{StaticResource I.Import}" Width="13" Height="13" />
                   <TextBlock Text="选择文件" />
                 </StackPanel>
               </Button>
+              <Button Classes="btn btn-primary" Command="{Binding StartImportCommand}" IsEnabled="{Binding CanStart}" Content="开始导入" />
               <Button Classes="btn btn-secondary" Command="{Binding ClearCommand}"
                       IsEnabled="{Binding !Busy}">
                 <TextBlock Text="清空" />

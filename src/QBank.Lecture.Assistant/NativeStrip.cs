@@ -10,8 +10,8 @@ internal sealed unsafe partial class NativeWindow
 {
     const uint GapKey=0x00FF00FF,HitKey=0x0000FF00;
     // The transparent strip uses a slide-independent contrast pair, even in dark OS mode.
-    static readonly uint StripTint=QBank.Desktop.DesktopPalette.Bgr(0xE2D7F5), StripPressed=QBank.Desktop.DesktopPalette.Bgr(0xC9B5E8),
-        StripAccent=QBank.Desktop.DesktopPalette.Bgr(0x3D2B60), StripInk=QBank.Desktop.DesktopPalette.Bgr(0x1C1C1E),
+    static readonly uint StripTint=QBank.Desktop.DesktopPalette.Bgr(QBank.Desktop.DesktopPalette.Light.SelectedBackground), StripPressed=QBank.Desktop.DesktopPalette.Bgr(0xD8E7FA),
+        StripAccent=QBank.Desktop.DesktopPalette.Bgr(QBank.Desktop.DesktopPalette.Light.AccentPressed), StripInk=QBank.Desktop.DesktopPalette.Bgr(QBank.Desktop.DesktopPalette.Light.Text),
         StripDisabled=QBank.Desktop.DesktopPalette.Bgr(0x707075);
     static readonly nint gapBrush=CreateSolidBrush(GapKey),hitBrush=CreateSolidBrush(HitKey);
     nint stripDC,stripDib,stripPrevious,stripBits,stripTextFont;

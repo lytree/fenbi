@@ -57,15 +57,18 @@ describe('题型渲染 · 选项', () => {
     expect(html).not.toContain('>A<')
   })
 
-  it('解析三态：选对绿实心、错选红、没选到的正确答案绿描边', () => {
+  it('解析三态：正确均为绿实心、错选红实心，徽标附带读屏状态', () => {
     const html = optionListHtml(
       { ...OPTS(['A', 'B', 'C', 'D'], ['一', '二', '三', '四']), answer: 'B' },
       { keys: ['B', 'C'], userKeys: ['A', 'C'] },
     )
-    // A 只被自己选：红；B 只在答案里：绿描边；C 两边都有：绿实心；D 素色
+    // A 只被自己选：红；B 只在答案里：绿实心；C 两边都有：绿实心；D 素色
     expect(html).toContain('pv-opt wrong')
     expect(html).toContain('pv-opt ans-only')
     expect(html).toContain('pv-opt right')
+    expect(html).toContain('aria-label="A，已选，错误答案"')
+    expect(html).toContain('aria-label="B，正确答案"')
+    expect(html).toContain('aria-label="C，已选，正确答案"')
     expect(html.match(/class="pv-opt"/g)).toHaveLength(1)
   })
 

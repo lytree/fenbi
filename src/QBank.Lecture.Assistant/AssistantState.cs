@@ -56,7 +56,7 @@ internal sealed class AssistantState : IDisposable
     }
     internal void InstallTray()
     {
-        Tray=new NativeTray(Main.Handle,TrayCommand);
+        Tray=new NativeTray(Main.Handle,TrayCommand,()=>(TimerRunning?"暂停计时":"开始计时")+" · "+Clock.Value);
         Main.MessageHook=(m,w,l)=>{
             bool handled=Tray.Handle(m,w,l);
             if(handled&&!Tray.Available&&!Main.IsClosed)Main.Show();
@@ -78,6 +78,8 @@ internal sealed class AssistantState : IDisposable
         {
             case NativeTray.Open:ResumeWatching();break;
             case NativeTray.Hide:PauseWatching();break;
+            case NativeTray.ToggleClock:TimerToggle();break;
+            case NativeTray.ResetClock:TimerReset();break;
             case NativeTray.Exit:
                 if(Connected.Value&&!NativeUi.Confirm("退出 PPT 助手？将停止独立批注与控制，Office 文稿保持原样。"))return;
                 Tray?.Dispose();Main.Close();break;

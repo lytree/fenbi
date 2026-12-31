@@ -2,6 +2,10 @@ import { Fragment, h, type VNode } from 'vue'
 /** Presentation-only editor symbols, using currentColor and native button semantics.
  * No second UI toolkit, icon font or runtime dependency. */
 const paths = {
+  eraser:'M3 14L14 3l7 7-11 11H8zM8 9l7 7M9 21h12',
+  trash:'M3 6h18m-15 0 1 15h10l1-15M9 6V3h6v3M10 10v7m4-7v7',
+  undo:'M9 5l-6 6 6 6M3 11h12q6 0 6 8',
+  redo:'M15 5l6 6-6 6m6-6H9q-6 0-6 8',
   back:'M15 5l-7 7 7 7', next:'M9 5l7 7-7 7',
   expand:'M4 9V4h5m6 0h5v5M20 15v5h-5m-6 0H4v-5',
   collapse:'M9 5v14M15 8l-4 4 4 4',

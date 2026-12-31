@@ -101,8 +101,10 @@ export function mapServerQuestion(q: ServerQuestion, enclosingPaperGid?:string):
   return mapQuestion(q,enclosingPaperGid)
 }
 
-function mapPaperSummary(p: ServerPaperSummary, setId: number): SetPaperInfo {
-  return { id: idOfGid(p.gid), name: p.name, questionCount: p.questionCount, missingAnswers: p.missingAnswers }
+function mapPaperSummary(p: ServerPaperSummary): SetPaperInfo {
+  return { id: idOfGid(p.gid), serverGid: p.gid, name: p.name, questionCount: p.questionCount,
+    missingAnswers: p.missingAnswers, subjectiveCount: p.subjectiveCount, sourceKind: p.sourceKind,
+    durationMin: p.durationMin, totalScore: p.totalScore, published: p.published }
 }
 
 /** 拉全部题库 → 组列表（编辑器左栏）。次序由服务端 sort_order 决定，跨设备 / 跨题库都一致。 */
@@ -146,7 +148,7 @@ export async function loadServerSets(): Promise<SetsResponse> {
       archived: set.archived,
       sortOrder: set.sortOrder,
       parentId: set.parentGid ? idOfGid(set.parentGid) : 0,
-      papers: papers.map((p) => mapPaperSummary(p, id)),
+      papers: papers.map(mapPaperSummary),
     })
   }
   return { sets: out, questionTotal, paperTotal }

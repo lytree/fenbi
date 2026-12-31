@@ -182,7 +182,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         CanStartChanged();
         CanStopChanged();
 
-        StatusText = _host.Status switch
+        StatusText = IsRemote ? "检测中" : _host.Status switch
         {
             ServerStatus.Running => "运行中",
             ServerStatus.Starting => "启动中",
@@ -190,7 +190,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             _ => "未启动",
         };
 
-        StatusDetail = _host.Status switch
+        StatusDetail = IsRemote ? "远程模式下由对方主机负责进程" : _host.Status switch
         {
             ServerStatus.Running => $"监听 {_settings.BaseUrl}",
             ServerStatus.Starting => "正在拉起 QBank.Server 并等待就绪…",
@@ -198,7 +198,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             _ => IsLocal ? "点「启动」拉起服务端" : "远程模式下由对方主机负责进程",
         };
 
-        IsRunning = _host.Status == ServerStatus.Running;
+        IsRunning = IsLocal && _host.Status == ServerStatus.Running;
         ServerPathText = _host.ResolveServerPath() ?? "未找到 QBank.Server（可在设置里指定路径）";
         DataDirText = _host.ResolveDataDir();
         UptimeText = _host.UptimeText ?? "—";
@@ -221,7 +221,9 @@ public sealed partial class DashboardViewModel : ObservableObject
             Endpoint = baseUrl;
 
             var (ok, latency) = await _host.PingAsync();
+            if (baseUrl != _settings.BaseUrl) return;
             IsRunning = ok;
+            if (IsRemote) StatusText = ok ? "已连接" : "未连接";
             LatencyText = ok ? $"{latency} ms" : "—";
             UptimeText = _host.UptimeText ?? (ok ? (IsLocal ? "—" : "对端进程") : "—");
 

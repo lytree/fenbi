@@ -9,6 +9,9 @@ import com.lytree.qbank.data.db.PaperSet
 import com.lytree.qbank.data.model.Paper
 import com.lytree.qbank.data.model.ExamRecord
 import com.lytree.qbank.ui.paper.PaperTreeAdapter
+import com.lytree.qbank.ui.paper.filterPaperCatalog
+import com.lytree.qbank.ui.paper.catalogType
+import com.lytree.qbank.ui.paper.CatalogType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,6 +30,42 @@ class PaperTreeAdapterTest {
         Paper(id = 2, gid = "b"),
     ))
     private val root = PaperSet(id = 1, title = "父组", children = listOf(child))
+
+    @Test
+    @Config(qualifiers = "w360dp-h760dp")
+    fun catalogFiltersFitNarrowScreenWithTouchTargets() {
+        val binding = com.lytree.qbank.databinding.FragmentListBinding.inflate(android.view.LayoutInflater.from(context))
+        val dp = context.resources.displayMetrics.density
+        val width = (360 * dp).toInt()
+        binding.root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec((760 * dp).toInt(), View.MeasureSpec.EXACTLY))
+        binding.root.layout(0, 0, width, binding.root.measuredHeight)
+        for (control in listOf(binding.catalogSearch, binding.catalogType, binding.catalogToggle)) {
+            assertTrue(control.measuredWidth >= 48 * dp && control.measuredHeight >= 48 * dp)
+        }
+        assertTrue(binding.catalogSearch.measuredWidth >= 110 * dp)
+        assertTrue(binding.catalogToggle.right <= width)
+    }
+
+    @Test
+    fun classifiesOnlyKnownEnabledQuestions() {
+        assertEquals(CatalogType.OBJECTIVE, catalogType(3, 0))
+        assertEquals(CatalogType.SUBJECTIVE, catalogType(3, 3))
+        assertEquals(CatalogType.MIXED, catalogType(3, 1))
+        assertEquals(null, catalogType(0, 0))
+        assertEquals(null, catalogType(3, null))
+    }
+
+    @Test
+    fun searchPreservesAncestorsAndCombinesWithPracticeStatus() {
+        val source = listOf(root.copy(papers = listOf(Paper(id = 3, name = "Mock 2026"))))
+        val match = filterPaperCatalog(source, "父组") { it.id == 2L }.single()
+        assertTrue(match.papers.isEmpty())
+        assertEquals(2L, match.children.single().papers.single().id)
+        assertEquals(3L, filterPaperCatalog(source, "mock") { true }.single().papers.single().id)
+        assertTrue(filterPaperCatalog(source, "子套卷") { it.id == 3L }.isEmpty())
+        assertEquals(2, source.single().children.single().papers.size)
+    }
 
     @Test
     @Config(qualifiers = "sw800dp-w1200dp-h800dp")
@@ -72,7 +111,7 @@ class PaperTreeAdapterTest {
         val margins = row.root.layoutParams as ViewGroup.MarginLayoutParams
         assertEquals(margins.marginEnd, margins.marginStart)
         assertTrue(childMargin > margins.marginStart)
-        assertEquals("1 个子套卷 · 2 份试卷 · 本地 30 题 · 已练 0/30", row.subtitle.text.toString())
+        assertEquals("已练 0/30 · 1 个子套卷 · 2 份试卷 · 本地 30 题", row.subtitle.text.toString())
     }
 
     @Test
@@ -102,6 +141,7 @@ class PaperTreeAdapterTest {
         adapter.onBindViewHolder(holder,1)
         assertEquals(View.VISIBLE,holder.binding.subtitle.visibility)
         assertTrue(holder.binding.subtitle.text.contains("已练 7/30"))
+        assertTrue(holder.binding.progress is com.lytree.qbank.ui.paper.CatalogProgressView)
         assertEquals(30,holder.binding.progress.max)
         assertEquals(7,holder.binding.progress.progress)
         var expandCount=0

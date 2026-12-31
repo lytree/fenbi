@@ -13,7 +13,7 @@
     <EditText
         android:id="@+id/search"
         android:layout_width="match_parent"
-        android:layout_height="40dp"
+        android:layout_height="48dp"
         android:layout_marginStart="@dimen/fb_page_pad"
         android:layout_marginTop="2dp"
         android:layout_marginEnd="@dimen/fb_page_pad"
@@ -46,28 +46,28 @@
         <TextView
             android:id="@+id/chipAll"
             style="@style/FbChipSelected"
-            android:layout_height="30dp"
+            android:layout_height="48dp"
             android:minWidth="56dp"
             android:text="@string/word_filter_all" />
 
         <TextView
             android:id="@+id/chipIdiom"
             style="@style/FbChip"
-            android:layout_height="30dp"
+            android:layout_height="48dp"
             android:minWidth="56dp"
             android:text="@string/word_filter_idiom" />
 
         <TextView
             android:id="@+id/chipWord"
             style="@style/FbChip"
-            android:layout_height="30dp"
+            android:layout_height="48dp"
             android:minWidth="56dp"
             android:text="@string/word_filter_word" />
 
         <TextView
             android:id="@+id/chipTag"
             style="@style/FbChip"
-            android:layout_height="30dp"
+            android:layout_height="48dp"
             android:layout_marginStart="4dp"
             android:minWidth="46dp"
             android:text="@string/word_filter_tag" />

@@ -141,6 +141,7 @@ public static class LibraryReadEndpoints
                     published = p.Published,
                     allowDownload = p.AllowDownload,
                     questionCount = db.Questions.Count(q => q.PaperGid == p.Gid && q.Disabled == 0),
+                    subjectiveCount = db.Questions.Count(q => q.PaperGid == p.Gid && q.Disabled == 0 && q.Type == "subjective"),
                     missingAnswers = db.Questions.Count(q => q.PaperGid == p.Gid && q.Disabled == 0
                         && q.Answer.Trim() == ""),
                 })

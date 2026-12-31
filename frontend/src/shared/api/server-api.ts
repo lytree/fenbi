@@ -51,6 +51,7 @@ export function contentPrefix(): string {
 }
 
 export interface ServerPaperSummary {
+  subjectiveCount?: number
   disabled?: boolean
   sortOrder?: number
   published?: boolean
