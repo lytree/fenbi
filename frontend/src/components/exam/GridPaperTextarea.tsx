@@ -1,6 +1,6 @@
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { PropType } from 'vue'
-import { gridPaperLayout, insertParagraphIndent } from '../../shared/domain/gridPaper'
+import { gridPaperCellSize, gridPaperLayout, insertParagraphIndent } from '../../shared/domain/gridPaper'
 
 /**
  * 作文格纸写作区。
@@ -27,14 +27,13 @@ export default defineComponent({
     const area = ref<HTMLTextAreaElement | null>(null)
     const gridOn = ref(true)
     const cell = ref(16)
+    const containerWidth = ref(0)
     let observer: ResizeObserver | null = null
 
     const measure = () => {
       const width = wrap.value?.clientWidth ?? 0
-      if (width > 0) {
-        const cols = Math.max(props.cols, 10)
-        cell.value = Math.max(12, Math.min(24, Math.floor((width - 2) / cols)))
-      }
+      containerWidth.value = width
+      if (width > 0) cell.value = gridPaperCellSize(width, props.cols)
     }
     onMounted(() => {
       measure()
@@ -48,7 +47,15 @@ export default defineComponent({
 
     const layout = computed(() => gridPaperLayout(props.modelValue, props.cols))
     const rows = computed(() => Math.max(props.minRows, layout.value.lines + 2))
-    const meta = computed(() => gridOn.value ? `已占 ${layout.value.lines} 行` : '普通输入')
+    const gridWidth = computed(() => gridPaperCellSize(Math.max(containerWidth.value, 0), props.cols) * props.cols)
+    const horizontallyScrollable = computed(() =>
+      gridOn.value && containerWidth.value > 0 && gridWidth.value + 2 > containerWidth.value + 0.5)
+    const meta = computed(() => {
+      if (!gridOn.value) return '普通输入'
+      const text = `已占 ${layout.value.lines} 行`
+      // 窄屏保持每行正式格数时，格纸在框内横向滚动；屏幕可视行与稿纸行仍一一对应。
+      return horizontallyScrollable.value ? `${text} · 窄屏可左右滑动查看整行` : text
+    })
     const gridStyle = computed<Record<string, string>>(() => ({
       '--grid-cols': String(props.cols),
       '--grid-cell': `${cell.value}px`,
@@ -95,20 +102,22 @@ export default defineComponent({
             onClick={() => { gridOn.value = !gridOn.value }}
           >{gridOn.value ? '切换普通输入' : '切换作文格纸'}</button>
         </div>
-        <textarea
-          ref={area}
-          class={gridOn.value ? 'grid-paper-input' : ['grid-paper-plain', props.plainClass].filter(Boolean).join(' ')}
-          style={gridOn.value ? gridStyle.value : undefined}
-          rows={gridOn.value ? rows.value : Math.max(6, props.minRows)}
-          value={props.modelValue}
-          disabled={props.disabled}
-          spellcheck={false}
-          aria-label={props.ariaLabel}
-          placeholder={props.placeholder}
-          {...props.inputAttrs}
-          onInput={handleInput}
-          onBlur={() => props.onBlur?.()}
-        ></textarea>
+        <div class={['grid-paper-scroll', horizontallyScrollable.value && 'is-scrollable']} data-grid-scroll>
+          <textarea
+            ref={area}
+            class={gridOn.value ? 'grid-paper-input' : ['grid-paper-plain', props.plainClass].filter(Boolean).join(' ')}
+            style={gridOn.value ? gridStyle.value : undefined}
+            rows={gridOn.value ? rows.value : Math.max(6, props.minRows)}
+            value={props.modelValue}
+            disabled={props.disabled}
+            spellcheck={false}
+            aria-label={props.ariaLabel}
+            placeholder={props.placeholder}
+            {...props.inputAttrs}
+            onInput={handleInput}
+            onBlur={() => props.onBlur?.()}
+          ></textarea>
+        </div>
       </div>
     )
   },

@@ -159,7 +159,9 @@ data class ResponseSpec(
     /** 作文格纸（仅题目显式声明且按字计数时生效）。 */
     val gridPaper: Boolean = false,
     /** 每行格数 10–40，缺省 20。 */
-    val gridCols: Int = GRID_COLS_DEFAULT
+    val gridCols: Int = GRID_COLS_DEFAULT,
+    /** 完形填空标识：复用填空容器，但整卷交卷前可修改、不出分、不揭示答案。 */
+    val cloze: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("version", version)
@@ -202,6 +204,7 @@ data class ResponseSpec(
         }
         put("caseSensitive", caseSensitive)
         put("ignorePunctuation", ignorePunctuation)
+        if (cloze) put("cloze", true)
     }
 
     companion object {
@@ -282,7 +285,8 @@ data class ResponseSpec(
                     ignorePunctuation = o.optBoolean("ignorePunctuation", true),
                     countUnit = normalizeCountUnit(o.optString("countUnit")),
                     gridPaper = o.optBoolean("gridPaper", false),
-                    gridCols = normalizeGridCols(o.optInt("gridCols", GRID_COLS_DEFAULT))
+                    gridCols = normalizeGridCols(o.optInt("gridCols", GRID_COLS_DEFAULT)),
+                    cloze = o.optBoolean("cloze", false)
                 )
             }.getOrNull()
         }

@@ -35,6 +35,8 @@ public static class QuestionEndpoints
             }
 
             var now = Api.Now();
+            var previousScore = question.Score;
+            var previousType = question.Type;
             ContentStore.FillQuestion(question, payload, now);
             var completeness = QuestionCompleteness.Evaluate(question);
             if (!completeness.StructurallyValid)
@@ -48,6 +50,7 @@ public static class QuestionEndpoints
             {
                 question.Position = pos;
             }
+            await QuestionBatchPolicy.MarkManualAsync(db, account.Id, question, previousScore, previousType, now);
             question.Rev += 1;
             question.UpdatedAt = now;
             Accounts.RecordChange(db, account.Id, "question", gid, "upsert", question.Rev, now);
@@ -99,8 +102,7 @@ public static class QuestionEndpoints
         });
 
         // 完整度工作台批量设置分值/题型：逐题 baseRev，全部校验通过后一次 SaveChanges。
-        app.MapPut("/v1/papers/{paperGid}/questions/batch", async (
-            HttpRequest request, QBankDbContext db, string paperGid) =>
+        async Task<IResult> RunQuestionBatch(HttpRequest request, QBankDbContext db, string paperGid, bool preview)
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
@@ -150,12 +152,22 @@ public static class QuestionEndpoints
             if (conflicts.Count > 0)
                 return Api.Error(409, "REVISION_CONFLICT", "部分题目已更新，整批未修改；请刷新后重试", new { conflicts });
 
-            // 此时尚未 SaveChanges，数据库 SUM 还是旧值；先取旧总分，再按内存中的分值差调整。
+            var overrides = await db.QuestionBatchOverrides.AsNoTracking()
+                .Where(x => x.AccountId == account.Id && x.PaperGid == paperGid && gids.Contains(x.QuestionGid))
+                .ToDictionaryAsync(x => x.QuestionGid);
+            // Only an explicitly true flag overrides protection for this one request.
+            var force = root.Value.TryGetProperty("overrideManual", out var forceValue) && forceValue.ValueKind == JsonValueKind.True;
+            var skipped = requested.Where(x => !force && overrides.TryGetValue(x.Gid, out var o)
+                && (action == "set_score" ? o.ScoreManual != 0 : o.TypeManual != 0))
+                .Select(x => x.Gid).ToList();
+            var affected = requested.Where(x => !skipped.Contains(x.Gid))
+                .Select(x => questions[x.Gid])
+                .Where(q => action == "set_score" ? q.Score != score : q.Type != type).ToList();
             var totalScore = await db.Questions.Where(q => q.PaperGid == paperGid).SumAsync(q => q.Score);
-            // 先在内存中应用并验证，任何一题非法都不会进入 ChangeTracker 的最终保存。
-            foreach (var (gid, _) in requested)
+            var history = new List<BatchItem>();
+            foreach (var question in affected)
             {
-                var question = questions[gid];
+                history.Add(new(question.Gid, question.Rev + 1, question.Score, question.Type));
                 if (action == "set_score")
                 {
                     totalScore += score - question.Score;
@@ -164,34 +176,111 @@ public static class QuestionEndpoints
                 else question.Type = type;
                 var report = QuestionCompleteness.Evaluate(question);
                 if (!report.StructurallyValid)
-                {
-                    var issues = report.Issues.Where(i => i.Severity == "error").ToList();
                     return Api.Error(400, "QUESTION_INVALID", $"第 {question.Position + 1} 题不满足保存条件，整批未修改",
-                        new { gid, position = question.Position, issues });
-                }
+                        new { gid = question.Gid, position = question.Position, issues = report.Issues.Where(i => i.Severity == "error") });
             }
+            if (preview)
+                return Results.Json(new { paperGid, batchId = (string?)null,
+                    updated = affected.Select(q => new { gid = q.Gid, rev = q.Rev, updatedAt = q.UpdatedAt }),
+                    skipped, totalScore = Math.Max(0, totalScore) }, JsonSerializerOptions.Web);
+            if (affected.Count == 0)
+                return Results.Json(new { paperGid, batchId = (string?)null, updated = Array.Empty<object>(), skipped, totalScore }, JsonSerializerOptions.Web);
 
             var now = Api.Now();
-            paper.TotalScore = Math.Max(0, totalScore);
-            paper.Rev += 1;
-            paper.UpdatedAt = now;
-            Accounts.RecordChange(db, account.Id, "paper", paperGid, "upsert", paper.Rev, now);
-            SyncPush.RecordRevision(db, account.Id, "paper", paperGid, paper.Rev,
-                new { totalScore = paper.TotalScore }, request.Headers["x-qbank-device"].ToString(), now);
+            var batchId = Guid.NewGuid().ToString("N");
+            db.QuestionBatchHistory.Add(new QuestionBatchHistoryRow
+            {
+                AccountId = account.Id, PaperGid = paperGid, BatchId = batchId, Action = action,
+                ValueText = action == "set_score" ? score.ToString(System.Globalization.CultureInfo.InvariantCulture) : type,
+                PayloadJson = JsonSerializer.Serialize(history, JsonSerializerOptions.Web), CreatedAt = now,
+            });
+            var device = request.Headers["x-qbank-device"].ToString();
+            RecordBatchPaper(db, account.Id, paper, totalScore, device, now);
+            var updated = new List<object>();
+            foreach (var question in affected)
+                updated.Add(RecordBatchQuestion(db, account.Id, question, device, now));
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateConcurrencyException)
+            {
+                return Api.Error(409, "REVISION_CONFLICT", "部分题目已更新，整批未修改；请刷新后重试");
+            }
+            return Results.Json(new { paperGid, batchId, updated, skipped, totalScore = paper.TotalScore }, JsonSerializerOptions.Web);
+        }
+        app.MapPut("/v1/papers/{paperGid}/questions/batch", (HttpRequest request,QBankDbContext db,string paperGid) =>
+            RunQuestionBatch(request,db,paperGid,false));
+        app.MapPost("/v1/papers/{paperGid}/questions/batch/preview", (HttpRequest request,QBankDbContext db,string paperGid) =>
+            RunQuestionBatch(request,db,paperGid,true));
+
+        app.MapGet("/v1/papers/{paperGid}/questions/batch/history", async (
+            HttpRequest request, QBankDbContext db, string paperGid) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            if (await ContentStore.LoadPaperAsync(db, account.Id, paperGid) is null)
+                return Api.Error(404, "NOT_FOUND", "找不到这份试卷");
+            var rows = await db.QuestionBatchHistory.AsNoTracking()
+                .Where(x => x.AccountId == account.Id && x.PaperGid == paperGid)
+                .OrderByDescending(x => x.Id).Take(20).ToListAsync();
+            return Results.Json(new { batches = rows.Select(x => new
+            {
+                x.BatchId, x.Action, x.ValueText, x.CreatedAt, x.UndoneAt
+            }) }, JsonSerializerOptions.Web);
+        });
+
+        app.MapPost("/v1/papers/{paperGid}/questions/batch/{batchId}/undo", async (
+            HttpRequest request, QBankDbContext db, string paperGid, string batchId) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var paper = await ContentStore.LoadPaperAsync(db, account.Id, paperGid);
+            if (paper is null) return Api.Error(404, "NOT_FOUND", "找不到这份试卷");
+            var batch = await db.QuestionBatchHistory.SingleOrDefaultAsync(x => x.AccountId == account.Id &&
+                x.PaperGid == paperGid && x.BatchId == batchId);
+            if (batch is null) return Api.Error(404, "NOT_FOUND", "找不到这批校对记录");
+            if (batch.UndoneAt != 0) return Api.Error(409, "BATCH_ALREADY_UNDONE", "该批次已撤销，请刷新");
+            List<BatchItem>? items;
+            try { items = JsonSerializer.Deserialize<List<BatchItem>>(batch.PayloadJson, JsonSerializerOptions.Web); }
+            catch (JsonException) { items = null; }
+            if (items is null || items.Count is < 1 or > 500 || items.Select(i => i.Gid).Distinct().Count() != items.Count ||
+                batch.Action is not ("set_score" or "set_type"))
+                return Api.Error(409, "BATCH_HISTORY_INVALID", "历史记录不完整，无法安全撤销");
+            var gids = items.Select(i => i.Gid).ToList();
+            var questions = await db.Questions.Where(q => q.PaperGid == paperGid && gids.Contains(q.Gid))
+                .ToDictionaryAsync(q => q.Gid);
+            var totalScore = await db.Questions.Where(q => q.PaperGid == paperGid).SumAsync(q => q.Score);
+            var restored = new List<Question>();
+            var skipped = new List<string>();
+            foreach (var item in items)
+            {
+                if (!questions.TryGetValue(item.Gid, out var question) || question.Rev != item.AppliedRev)
+                { skipped.Add(item.Gid); continue; }
+                // Validate the reverted question as a whole; never discard later edits.
+                var currentScore = question.Score;
+                var currentType = question.Type;
+                if (batch.Action == "set_score") question.Score = item.BeforeScore;
+                else question.Type = item.BeforeType;
+                if (!QuestionCompleteness.Evaluate(question).StructurallyValid)
+                {
+                    question.Score = currentScore; question.Type = currentType;
+                    skipped.Add(item.Gid); continue;
+                }
+                totalScore += question.Score - currentScore;
+                restored.Add(question);
+            }
+            var now = Api.Now();
             var device = request.Headers["x-qbank-device"].ToString();
             var updated = new List<object>();
-            foreach (var (gid, _) in requested)
+            if (restored.Count != 0)
             {
-                var question = questions[gid];
-                question.Rev += 1;
-                question.UpdatedAt = now;
-                Accounts.RecordChange(db, account.Id, "question", gid, "upsert", question.Rev, now);
-                SyncPush.RecordRevision(db, account.Id, "question", gid, question.Rev,
-                    ContentStore.QuestionDto(question), device, now);
-                updated.Add(new { gid, rev = question.Rev, updatedAt = now });
+                RecordBatchPaper(db, account.Id, paper, totalScore, device, now);
+                foreach (var question in restored)
+                    updated.Add(RecordBatchQuestion(db, account.Id, question, device, now));
             }
-            await db.SaveChangesAsync();
-            return Results.Json(new { paperGid, updated }, JsonSerializerOptions.Web);
+            batch.UndoneAt = now;
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateConcurrencyException)
+            { return Api.Error(409, "REVISION_CONFLICT", "题目或批次已更新，撤销未保存；请刷新后重试"); }
+            return Results.Json(new { paperGid, batchId, updated, skipped, totalScore = paper.TotalScore }, JsonSerializerOptions.Web);
         });
 
         // 只改作答题型 / 评分规格，不动题面与答案
@@ -240,5 +329,27 @@ public static class QuestionEndpoints
         });
 
         return app;
+    }
+    private sealed record BatchItem(string Gid, int AppliedRev, double BeforeScore, string BeforeType);
+
+    private static void RecordBatchPaper(QBankDbContext db, string accountId, Paper paper,
+        double totalScore, string device, long now)
+    {
+        paper.TotalScore = Math.Max(0, totalScore);
+        paper.Rev += 1;
+        paper.UpdatedAt = now;
+        Accounts.RecordChange(db, accountId, "paper", paper.Gid, "upsert", paper.Rev, now);
+        SyncPush.RecordRevision(db, accountId, "paper", paper.Gid, paper.Rev,
+            new { totalScore = paper.TotalScore }, device, now);
+    }
+
+    private static object RecordBatchQuestion(QBankDbContext db, string accountId, Question question, string device, long now)
+    {
+        question.Rev += 1;
+        question.UpdatedAt = now;
+        Accounts.RecordChange(db, accountId, "question", question.Gid, "upsert", question.Rev, now);
+        SyncPush.RecordRevision(db, accountId, "question", question.Gid, question.Rev,
+            ContentStore.QuestionDto(question), device, now);
+        return new { gid = question.Gid, rev = question.Rev, updatedAt = now };
     }
 }

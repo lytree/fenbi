@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  canShowAnswer, closeExam, confirmQuestion, exam, judgeChoiceImmediately, needsQuestionConfirmation,
+  canShowAnswer, closeExam, confirmQuestion, confirmBatch, toggleBatchMode, clozeProgress, submitExam, exam, judgeChoiceImmediately, needsQuestionConfirmation,
   responseOf, selectSheetQuestions, startConfiguredExam, startExam, displayOrder, isAnswered, judgeOne, userAnswerText, normalizedSubmissionResponse, newResponse, fillAnswerText,
 } from '../features/exam/exam'
 import { blankQuestion, state } from '../store'
@@ -120,6 +120,39 @@ describe('练习单题判题与答案可见性', () => {
     expect(canShowAnswer(single)).toBe(true)
   })
 
+  it('完形部分和全部完成均可修改，整卷交卷前不判分或锁定，普通填空仍可确认', async () => {
+    const q = makeQuestion(20, 'fill')
+    q.answer = 'one||two||three'
+    q.score = 3
+    q.responseSpec = { version: 1, kind: 'blanks', cloze: true, expectedCount: 3 }
+    const ordinary = makeQuestion(21, 'fill')
+    ordinary.answer = 'yes'
+    startExam([q, ordinary], '完形练习', { preset: 'paper_practice', overrides: { feedback: 'immediate', showAnalysis: 'immediate' } })
+    const r = responseOf(q)
+    expect(clozeProgress(q, r)).toBe('unanswered')
+    r.blanks = ['one', '', '']
+    expect(clozeProgress(q, r)).toBe('partial')
+    expect(needsQuestionConfirmation(q)).toBe(false)
+    expect(confirmQuestion(q)).toBeNull()
+    expect(canShowAnswer(q)).toBe(false)
+    r.blanks = ['one', 'two', 'three']
+    expect(clozeProgress(q, r)).toBe('complete')
+    expect(confirmQuestion(q)).toBeNull()
+    toggleBatchMode(true)
+    confirmBatch(q)
+    expect(exam.confirmed[q._uid]).toBeUndefined()
+    expect(exam.confirmedResults[q._uid]).toBeUndefined()
+    expect(canShowAnswer(q)).toBe(false)
+    r.blanks = ['bad', 'two', 'three']
+    toggleBatchMode(false)
+    responseOf(ordinary).blanks = ['yes']
+    expect(needsQuestionConfirmation(ordinary)).toBe(true)
+    expect(confirmQuestion(ordinary)?.correct).toBe(true)
+    await submitExam()
+    expect(exam.submitted).toBe(true)
+    expect(canShowAnswer(q)).toBe(true)
+    expect(exam.results.find(x => x.question._uid === q._uid)?.correct).toBe(false)
+  })
   it('考试即使收到 immediate 覆盖也不能提前判题或看答案', () => {
     const q = makeQuestion(4)
     startExam([q], '考试', {

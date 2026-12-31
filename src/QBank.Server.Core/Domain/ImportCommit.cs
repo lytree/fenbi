@@ -10,7 +10,10 @@ public static class ImportCommit
         if (item.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("题目必须是对象");
 
-        var type = QuestionCompleteness.NormalizeType(Api.Text(item, "type", "single"));
+        var rawType = Api.Text(item, "type", "single").Trim().ToLowerInvariant();
+        var cloze = rawType is "cloze" or "完形" or "完形填空" or "完形填空题" ||
+            item.TryGetProperty("cloze", out var marker) && marker.ValueKind == JsonValueKind.True;
+        var type = cloze ? "fill" : QuestionCompleteness.NormalizeType(rawType);
         var stem = Api.Text(item, "stem");
         var material = Api.Text(item, "material");
         var answer = Api.Text(item, "answer");
@@ -47,6 +50,16 @@ public static class ImportCommit
             ["position"] = Api.Int(item, "position", -1),
             ["importTempId"] = Api.Text(item, "tempId", Api.Text(item, "importTempId")),
         };
+        if (cloze)
+        {
+            var responseJson = Api.JsonText(item, "responseJson", "responseSpec");
+            var response = string.IsNullOrEmpty(responseJson)
+                ? new System.Text.Json.Nodes.JsonObject { ["version"] = 1, ["kind"] = "blanks" }
+                : System.Text.Json.Nodes.JsonNode.Parse(responseJson) as System.Text.Json.Nodes.JsonObject
+                    ?? throw new InvalidDataException("完形作答规格必须是对象");
+            response["cloze"] = true;
+            result["responseJson"] = response.ToJsonString();
+        }
         return JsonSerializer.SerializeToElement(result, JsonSerializerOptions.Web);
     }
 

@@ -364,6 +364,8 @@ object Normalizer {
         issues: MutableList<ImportIssue>
     ): String {
         val explicit = raw.get(Field.RESPONSE_SPEC)
+        val cloze = raw.get(Field.TYPE).trim().lowercase().replace(" ", "") in
+            setOf("cloze", "完形", "完形填空", "完形填空题")
         val hasSimple = listOf(
             Field.TASK_KIND, Field.BLANK_COUNT, Field.MIN_CHARS, Field.MAX_CHARS,
             Field.RECOMMENDED_CHARS, Field.NUMBER_UNIT, Field.TOLERANCE_ABS, Field.TOLERANCE_REL
@@ -372,10 +374,10 @@ object Normalizer {
             if (hasSimple) {
                 issues.add(ImportIssue(raw.rowNo, ImportIssue.Level.WARN, "同时填写了响应 JSON 与便捷列，以响应 JSON 为准"))
             }
-            return explicit
+            return if (cloze) runCatching { org.json.JSONObject(explicit).put("cloze", true).toString() }.getOrDefault(explicit) else explicit
         }
         val inferredTask = if (type == QuestionType.SUBJECTIVE) TaskKind.parse(raw.get(Field.TYPE)) else TaskKind.GENERAL
-        if (!hasSimple && inferredTask == TaskKind.GENERAL) return ""
+        if (!hasSimple && inferredTask == TaskKind.GENERAL && !cloze) return ""
 
         val kind = when {
             raw.get(Field.NUMBER_UNIT).isNotBlank() || raw.get(Field.TOLERANCE_ABS).isNotBlank() ||
@@ -387,6 +389,7 @@ object Normalizer {
             else -> "text"
         }
         val o = org.json.JSONObject().put("version", 1).put("kind", kind)
+        if (cloze) o.put("cloze", true)
         val task = raw.get(Field.TASK_KIND).ifBlank { inferredTask.takeUnless { it == TaskKind.GENERAL }?.code.orEmpty() }
         if (task.isNotBlank()) o.put("taskKind", task)
         raw.get(Field.BLANK_COUNT).toIntOrNull()?.takeIf { it > 0 }?.let { o.put("expectedCount", it) }

@@ -336,6 +336,9 @@ export function responseSpecIssues(
   if (obj.gridPaper !== undefined && typeof obj.gridPaper !== 'boolean') {
     addIssue(out, 'error', 'gridPaper 必须是布尔值')
   }
+  if (obj.cloze !== undefined && typeof obj.cloze !== 'boolean') {
+    addIssue(out, 'error', 'cloze 必须是布尔值')
+  }
   if (obj.gridCols !== undefined) {
     const cols = obj.gridCols
     if (typeof cols !== 'number' || !Number.isInteger(cols) || cols < GRID_COLS_MIN || cols > GRID_COLS_MAX) {

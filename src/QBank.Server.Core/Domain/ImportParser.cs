@@ -18,7 +18,7 @@ public static class ImportParser
     public sealed record ImportQuestion(
         string TempId, string Type, string Stem, string Material, List<ImportOption> Options,
         string Answer, string Analysis, string Knowledge, string Difficulty, string Region,
-        string Subject, string Source, string Year, string Score, string Keywords);
+        string Subject, string Source, string Year, string Score, string Keywords, bool Cloze = false);
 
     public sealed record ImportIssue(string TempId, string Level, string Code, string Message);
 
@@ -34,6 +34,7 @@ public static class ImportParser
         public string Stem = "";
         public string Material = "";
         public string Type = "";
+        public bool Cloze;
         public List<ImportOption> Options = [];
         public string Answer = "";
         public string Analysis = "";
@@ -93,7 +94,7 @@ public static class ImportParser
         ["multi"] = "multi", ["multiple"] = "multi", ["multiplechoice"] = "multi", ["多选"] = "multi", ["多选题"] = "multi", ["多项选择"] = "multi", ["2"] = "multi",
         ["uncertain"] = "uncertain", ["partial"] = "uncertain", ["不定项"] = "uncertain", ["不定项选择"] = "uncertain", ["不定项选择题"] = "uncertain", ["3"] = "uncertain",
         ["judge"] = "judge", ["truefalse"] = "judge", ["tf"] = "judge", ["bool"] = "judge", ["判断"] = "judge", ["判断题"] = "judge", ["4"] = "judge",
-        ["fill"] = "fill", ["blank"] = "fill", ["cloze"] = "fill", ["填空"] = "fill", ["填空题"] = "fill", ["5"] = "fill",
+        ["fill"] = "fill", ["blank"] = "fill", ["cloze"] = "fill", ["完形"] = "fill", ["完形填空"] = "fill", ["完形填空题"] = "fill", ["填空"] = "fill", ["填空题"] = "fill", ["5"] = "fill",
         ["subjective"] = "subjective", ["essay"] = "subjective", ["主观"] = "subjective", ["主观题"] = "subjective", ["简答"] = "subjective", ["申论"] = "subjective", ["材料分析"] = "subjective", ["论述"] = "subjective", ["6"] = "subjective",
         ["match"] = "match", ["matching"] = "match", ["配对"] = "match", ["配对题"] = "match", ["连线"] = "match", ["连线题"] = "match", ["7"] = "match",
         ["order"] = "order", ["ordering"] = "order", ["sort"] = "order", ["排序"] = "order", ["排序题"] = "order", ["语句排序"] = "order", ["8"] = "order",
@@ -245,6 +246,7 @@ public static class ImportParser
                 Stem = stem,
                 Material = ImagesToMaterial(Get("images"), Get("material")),
                 Type = ParseType(Get("type")) ?? (Get("type").Length > 0 ? "single" : ""),
+                Cloze = IsClozeType(Get("type")),
                 Answer = Get("answer"),
                 Analysis = Get("analysis"),
                 Knowledge = Get("knowledge"),
@@ -448,6 +450,7 @@ public static class ImportParser
             if (type.Success)
             {
                 current.Type = ParseType(type.Groups[1].Value.Trim()) ?? "";
+                current.Cloze = IsClozeType(type.Groups[1].Value);
                 continue;
             }
             var material = MaterialLine.Match(text);
@@ -569,7 +572,7 @@ public static class ImportParser
         return new ImportQuestion(
             tempId, type, stem, raw.Material, options, answer, raw.Analysis,
             raw.Knowledge, raw.Difficulty, raw.Region, raw.Subject, raw.Source,
-            raw.Year, raw.Score, raw.Keywords);
+            raw.Year, raw.Score, raw.Keywords, raw.Cloze && type == "fill");
     }
 
     private static string NormalizeAnswer(string type, string raw)
@@ -591,6 +594,8 @@ public static class ImportParser
         }
         return text;
     }
+
+    private static bool IsClozeType(string raw) => NormHeader(raw) is "cloze" or "完形" or "完形填空" or "完形填空题";
 
     private static string? ParseType(string raw)
     {

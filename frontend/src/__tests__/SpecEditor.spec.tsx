@@ -4,6 +4,7 @@ import { reactive } from 'vue'
 import { blankQuestion, state } from '../store'
 import SpecEditor from '../components/editor/SpecEditor'
 import { gradingSpecOf } from '../shared/domain/spec'
+import { longTextRulesFor, paperTextConfigFrom } from '../shared/domain/longText'
 
 describe('主观题评分规则显示', () => {
   const select = (w: ReturnType<typeof mount>) =>
@@ -53,13 +54,15 @@ describe('主观题评分规则显示', () => {
       expect(w.text()).toContain('最多字数')
       expect(w.text()).toContain('字数口径')
       expect(w.text()).not.toContain('toleranceAbs')
-      const hard = w.findAll('label.spec-check').find(x => x.text().includes('硬上限'))!
-      expect(hard).toBeTruthy()
-      await hard.get('input').setValue(true)
+      const hard = w.get('select.spec-hard-max')
+      await hard.setValue('true')
       expect(q.responseSpec).toMatchObject({ kind: 'longText', maxChars: 800, hardMax: true, future: 'keep' })
-      await hard.get('input').setValue(false)
-      expect(q.responseSpec).toMatchObject({ kind: 'longText', maxChars: 800, future: 'keep' })
+      await hard.setValue('false')
+      expect(q.responseSpec).toMatchObject({ kind: 'longText', maxChars: 800, hardMax: false, future: 'keep' })
+      expect(longTextRulesFor(q, paperTextConfigFrom({ hardMax: true })).hardMax).toBe(false)
+      await hard.setValue('')
       expect((q.responseSpec as Record<string, unknown>).hardMax).toBeUndefined()
+      expect(longTextRulesFor(q, paperTextConfigFrom({ hardMax: true })).hardMax).toBe(true)
     } finally { w.unmount() }
   })
 
@@ -102,7 +105,11 @@ describe('主观题评分规则显示', () => {
       expect(q.responseSpec).toMatchObject({ gridCols: 25 })
       const unitSelect = w.findAll('select').find((x) => x.find('option[value="words"]').exists())!
       await unitSelect.setValue('chars')
+      expect((q.responseSpec as Record<string, unknown>).countUnit).toBe('chars')
+      expect(longTextRulesFor(q, paperTextConfigFrom({ countUnit: 'words' }))).toMatchObject({ countUnit: 'chars', gridPaper: true, gridCols: 25 })
+      await unitSelect.setValue('')
       expect((q.responseSpec as Record<string, unknown>).countUnit).toBeUndefined()
+      expect(longTextRulesFor(q, paperTextConfigFrom({ countUnit: 'words' }))).toMatchObject({ countUnit: 'words', gridPaper: false })
     } finally { w.unmount() }
   })
 })

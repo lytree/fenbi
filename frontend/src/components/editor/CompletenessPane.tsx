@@ -1,7 +1,7 @@
-import { computed, defineComponent, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineComponent, h, onMounted, reactive, ref, watch } from 'vue'
 import {
   ServerRequestError, loadServerSession, serverBatchQuestions, serverLibraries, serverPaper,
-  serverPaperCompleteness, serverPapers, serverSaveQuestion, serverSets,
+  serverPaperCompleteness, serverPapers, serverSaveQuestion, serverSets, serverQuestionBatchHistory, serverUndoQuestionBatch, serverPreviewQuestionBatch, type QuestionBatchHistory, type QuestionBatchResult,
   type CompletenessIssue, type CompletenessItem,
   type PaperCompleteness, type ServerLibrary, type ServerPaper, type ServerPaperSummary,
   type ServerQuestion, type ServerSession, type ServerSet,
@@ -148,6 +148,12 @@ export default defineComponent({
     const batchScore = ref('0')
     const batchType = ref('subjective')
     const batchSaving = ref(false)
+    const overrideManual = ref(false)
+    const batchHistory = ref<QuestionBatchHistory[]>([])
+    const batchProtectionAvailable = ref(false)
+    const batchPreview = ref<QuestionBatchResult | null>(null)
+    const previewSignature = ref('')
+    watch([selectedGids, batchAction, batchScore, batchType, overrideManual], () => { batchPreview.value = null; previewSignature.value = '' })
     const draft = reactive<QuestionDraftChanges>({ answer: '', analysis: '', keywords: '', score: '0' })
     let loadSequence = 0
 
@@ -159,6 +165,12 @@ export default defineComponent({
     const questionByGid = computed(() => new Map(
       (paperDetail.value?.questions ?? []).map((question) => [question.gid, question]),
     ))
+    const batchPreviewText = computed(() => {
+      const result = batchPreview.value
+      if (!result) return ''
+      const positions = result.skipped.map(gid => (questionByGid.value.get(gid)?.position ?? -1) + 1)
+      return `预计更新 ${result.updated.length} 题 · 跳过 ${result.skipped.length} 题${positions.length ? `（第 ${positions.join('、')} 题）` : ''} · 预计总分 ${result.totalScore}`
+    })
     const paperName = computed(() => paperDetail.value?.name
       || papers.value.find((paper) => paper.gid === paperGid.value)?.name
       || paperGid.value)
@@ -282,18 +294,24 @@ export default defineComponent({
       paperGid.value = gid
       manualGid.value = gid
       clearReport(!!conflictGid.value)
+      overrideManual.value = false
+      batchHistory.value = []
+      batchProtectionAvailable.value = false
       const sequence = ++loadSequence
       loading.value = true
       error.value = ''
       notice.value = ''
       try {
-        const [nextReport, detail] = await Promise.all([
+        const [nextReport, detail, history] = await Promise.all([
           serverPaperCompleteness(s, gid),
           serverPaper(s, gid),
+          serverQuestionBatchHistory(s, gid).catch(() => null),
         ])
         if (sequence !== loadSequence) return false
         report.value = nextReport
         paperDetail.value = detail
+        batchHistory.value = history?.batches ?? []
+        batchProtectionAvailable.value = history !== null && Array.isArray(history.batches)
         if (conflictGid.value) {
           editingGid.value = ''
           conflictGid.value = ''
@@ -330,10 +348,10 @@ export default defineComponent({
       selectedGids.value = next
     }
 
-    const applyBatch = async () => {
+    const applyBatch = async (previewOnly = false) => {
       const s = session.value
       const targets = selectedItems.value
-      if (!s || batchSaving.value || !targets.length) return
+      if (!s || batchSaving.value || !targets.length || !batchProtectionAvailable.value) return
       const questions = targets.map((item) => questionByGid.value.get(item.questionGid))
       if (questions.some((q) => !q)) {
         error.value = '部分题目详情未载入，请刷新完整度后重试'
@@ -347,17 +365,33 @@ export default defineComponent({
       error.value = ''
       notice.value = ''
       try {
-        const result = await serverBatchQuestions(s, paperGid.value, {
+        const batchPaper = paperGid.value
+        const input = {
           action: batchAction.value,
           ...(batchAction.value === 'set_score'
             ? { score: Number(batchScore.value) }
             : { type: batchType.value }),
           questions: questions.map((q) => ({ gid: q!.gid, baseRev: q!.rev })),
-        })
+          ...(overrideManual.value ? { overrideManual: true } : {}),
+        }
+        const signature = JSON.stringify([batchPaper, input])
+        if (previewOnly) {
+          const result = await serverPreviewQuestionBatch(s, batchPaper, input)
+          if (paperGid.value !== batchPaper) return
+          batchPreview.value = result
+          previewSignature.value = signature
+          return
+        }
+        if (!batchPreview.value || previewSignature.value !== signature) {
+          error.value = '请先预览本批修改、跳过项与预计总分'
+          return
+        }
+        const result = await serverBatchQuestions(s, batchPaper, input)
+        if (paperGid.value !== batchPaper) return
         notice.value = `已批量更新 ${result.updated.length} 题，正在刷新完整度…`
         selectedGids.value = new Set()
         await loadReport()
-        notice.value = `已批量更新 ${result.updated.length} 题，完整度已刷新`
+        notice.value = `已批量更新 ${result.updated.length} 题，跳过 ${result.skipped.length} 题，合计 ${result.totalScore} 分`
       } catch (e) {
         fail(e)
         if (e instanceof ServerRequestError && e.status === 409) {
@@ -365,10 +399,73 @@ export default defineComponent({
           error.value = '部分题目版本已变化，整批未修改；请刷新完整度后重新选择'
         }
       } finally {
+        if (!previewOnly) { overrideManual.value = false; batchPreview.value = null; previewSignature.value = '' }
         batchSaving.value = false
       }
     }
 
+    const undoBatch = async (batch: QuestionBatchHistory) => {
+      const s = session.value
+      const gid = paperGid.value
+      if (!s || !gid || batchSaving.value || !batchProtectionAvailable.value || batch.undoneAt) return
+      batchSaving.value = true
+      try {
+        const result = await serverUndoQuestionBatch(s, gid, batch.batchId)
+        if (paperGid.value !== gid) return
+        await loadReport()
+        notice.value = `已撤销 ${result.updated.length} 题，保留后来修改 ${result.skipped.length} 题，合计 ${result.totalScore} 分`
+      } catch (e) { fail(e) }
+      finally { batchSaving.value = false }
+    }
+    // A stable child render boundary avoids Vue 3.6 RC block-fragment reuse
+    // between asynchronously previewed and applied batch configurations.
+    const BatchControls = defineComponent({
+      name: 'CompletenessBatchControls',
+      setup: () => () => {
+        const disabled = batchSaving.value || !selectedItems.value.length || loading.value || !batchProtectionAvailable.value
+        const label = (title: string, field: ReturnType<typeof h>) => h('label', { class: 'spec-field' }, [h('span', title), field])
+        return h('section', { class: 'completeness-batch', 'aria-label': '批量设置题目' }, [
+          h('div', { class: 'srv-actions' }, [
+            h('label', { class: 'batch-check' }, [
+              h('input', { type: 'checkbox', 'aria-label': '全选当前筛选题目', checked: allVisibleSelected.value,
+                onChange: (e: Event) => toggleAllVisible((e.target as HTMLInputElement).checked) }),
+              '全选当前筛选',
+            ]),
+            h('span', { class: 'mini-hint' }, `已选 ${selectedItems.value.length} 题（切换筛选不会清空已选）`),
+            label('批量操作', h('select', { class: 'field', value: batchAction.value,
+              onChange: (e: Event) => { batchAction.value = (e.target as HTMLSelectElement).value as typeof batchAction.value } },
+              [h('option', { value: 'set_score' }, '统一设置分值'), h('option', { value: 'set_type' }, '统一设置题型')])),
+            batchAction.value === 'set_score'
+              ? label('分值（0–10000）', h('input', { class: 'field', type: 'number', min: 0, max: 10000, step: 0.5,
+                value: batchScore.value, onInput: (e: Event) => { batchScore.value = (e.target as HTMLInputElement).value } }))
+              : label('题型', h('select', { class: 'field', value: batchType.value,
+                onChange: (e: Event) => { batchType.value = (e.target as HTMLSelectElement).value } },
+                [['single', '单选'], ['multi', '多选'], ['uncertain', '不定项'], ['judge', '判断'],
+                 ['fill', '填空'], ['numeric', '数值'], ['subjective', '主观题'], ['match', '配对'], ['order', '排序']]
+                  .map(([value, name]) => h('option', { value }, name)))),
+            h('button', { type: 'button', 'data-action': 'preview-batch', disabled,
+              onClick: () => void applyBatch(true) }, '预览批量修改'),
+            h('button', { type: 'button', class: 'primary', 'data-action': 'apply-batch', disabled: disabled || !batchPreview.value,
+              onClick: () => void applyBatch() }, batchSaving.value ? '整批保存中…' : `应用到已选 ${selectedItems.value.length} 题`),
+          ]),
+          h('p', { class: 'mini-hint', role: 'status', style: { display: batchPreview.value ? '' : 'none' } }, batchPreviewText.value),
+          h('label', { class: 'batch-check' }, [
+            h('input', { type: 'checkbox', 'aria-label': '本次主动覆盖单题设置', checked: overrideManual.value,
+              disabled: !batchProtectionAvailable.value || batchSaving.value,
+              onChange: (e: Event) => { overrideManual.value = (e.target as HTMLInputElement).checked } }),
+            '本次主动覆盖单题设置（默认保护；下一批自动恢复）',
+          ]),
+          !batchProtectionAvailable.value ? h('p', { class: 'mini-hint' }, '当前服务端未确认支持单题保护与撤销，批量操作已停用。') : null,
+          h('div', { class: 'srv-actions', 'aria-label': '批量校对历史' }, batchHistory.value.map(batch =>
+            h('div', { key: batch.batchId, class: 'srv-actions' }, [
+              h('span', { class: 'mini-hint' }, `${batch.action === 'set_score' ? '统一分值' : '统一题型'} ${batch.valueText} · ${new Date(batch.createdAt).toLocaleString()}`),
+              h('button', { type: 'button', 'data-action': 'undo-batch', disabled: !!batch.undoneAt || batchSaving.value,
+                onClick: () => void undoBatch(batch) }, batch.undoneAt ? '已撤销' : '撤销本批（保留后来修改）'),
+            ]))),
+          h('p', { class: 'mini-hint' }, '每题使用当前 baseRev；任一题版本冲突或改型后缺少必要选项/答案时，整批不保存。'),
+        ])
+      },
+    })
     const startEdit = (item: CompletenessItem) => {
       if (editingGid.value === item.questionGid) {
         editingGid.value = ''
@@ -569,50 +666,7 @@ export default defineComponent({
                 <span class="mini-hint">当前 {visibleItems.value.length} 题</span>
               </div>
 
-              <section class="completeness-batch" aria-label="批量设置题目">
-                <div class="srv-actions">
-                  <label class="batch-check">
-                    <input type="checkbox" aria-label="全选当前筛选题目"
-                      checked={allVisibleSelected.value}
-                      onChange={(e) => toggleAllVisible((e.target as HTMLInputElement).checked)} />
-                    全选当前筛选
-                  </label>
-                  <span class="mini-hint">已选 {selectedItems.value.length} 题（切换筛选不会清空已选）</span>
-                  <label class="spec-field">
-                    <span>批量操作</span>
-                    <select class="field" value={batchAction.value}
-                      onChange={(e) => { batchAction.value = (e.target as HTMLSelectElement).value as typeof batchAction.value }}>
-                      <option value="set_score">统一设置分值</option>
-                      <option value="set_type">统一设置题型</option>
-                    </select>
-                  </label>
-                  {batchAction.value === 'set_score' ? (
-                    <label class="spec-field">
-                      <span>分值（0–10000）</span>
-                      <input class="field" type="number" min="0" max="10000" step="0.5" value={batchScore.value}
-                        onInput={(e) => { batchScore.value = (e.target as HTMLInputElement).value }} />
-                    </label>
-                  ) : (
-                    <label class="spec-field">
-                      <span>题型</span>
-                      <select class="field" value={batchType.value}
-                        onChange={(e) => { batchType.value = (e.target as HTMLSelectElement).value }}>
-                        {[
-                          ['single', '单选'], ['multi', '多选'], ['uncertain', '不定项'], ['judge', '判断'],
-                          ['fill', '填空'], ['numeric', '数值'], ['subjective', '主观题'],
-                          ['match', '配对'], ['order', '排序'],
-                        ].map(([value, label]) => <option value={value}>{label}</option>)}
-                      </select>
-                    </label>
-                  )}
-                  <button type="button" class="primary" data-action="apply-batch"
-                    disabled={batchSaving.value || !selectedItems.value.length || loading.value}
-                    onClick={() => void applyBatch()}>
-                    {batchSaving.value ? '整批保存中…' : `应用到已选 ${selectedItems.value.length} 题`}
-                  </button>
-                </div>
-                <p class="mini-hint">每题使用当前 baseRev；任一题版本冲突或改型后缺少必要选项/答案时，整批不保存。</p>
-              </section>
+              <BatchControls />
 
               <div class="srv-questions" style={{ maxHeight: '52vh' }}>
                 {visibleItems.value.map((item) => {

@@ -169,3 +169,9 @@ describe('导入错误汇总', () => {
     }
   })
 })
+
+it('preserves the cloze marker when the server candidate becomes a commit', () => {
+  const drafts = draftQuestions({ questions: [{ tempId: 'tcloze', type: 'fill', cloze: true, stem: '完形' }] })
+  expect(drafts[0]).toMatchObject({ type: 'fill', cloze: true })
+  expect(commitQuestions(drafts, 'new', false)[0]).toMatchObject({ type: 'fill', cloze: true })
+})

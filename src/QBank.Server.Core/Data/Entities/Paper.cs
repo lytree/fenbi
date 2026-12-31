@@ -24,7 +24,7 @@ public sealed class Paper
     [Column("published")] public bool Published { get; set; }
     [Column("allow_download")] public bool AllowDownload { get; set; }
     [Column("disabled")] public int Disabled { get; set; }
-    [Column("rev")] public int Rev { get; set; } = 1;
+    [ConcurrencyCheck, Column("rev")] public int Rev { get; set; } = 1;
     [Column("updated_at")] public long UpdatedAt { get; set; }
 
     /// <summary>仅详情/版本投影时计算，不写入 papers 表。</summary>

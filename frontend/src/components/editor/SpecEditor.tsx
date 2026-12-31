@@ -56,6 +56,11 @@ export default defineComponent({
     const numberSpec = computed<SpecObject>(() =>
       isPlainObject(response.value.number) ? response.value.number : {},
     )
+    /** 「继承试卷」= 空值；只有明确选择才写键，避免与卷级默认混淆。 */
+    const hardMaxValue = computed(() => typeof response.value.hardMax === 'boolean'
+      ? String(response.value.hardMax) : '')
+    const countUnitValue = computed(() => text(response.value.countUnit))
+    const charCountValue = computed(() => text(response.value.charCount))
 
     const patch = (fields: SpecObject) => {
       setQuestionSpec(q(), 'responseSpec', patchResponseSpec(responseRaw.value, fields))
@@ -64,13 +69,15 @@ export default defineComponent({
     const applyWordTemplate = () => {
       const taskKind = text(response.value.taskKind) || 'general'
       const template = wordTemplateFor(taskKind, q().subject)
-      patch({
+      const fields: SpecObject = {
         taskKind,
         minChars: template.minChars,
         maxChars: template.maxChars,
         recommendedChars: template.recommendedChars,
-        countUnit: template.countUnit,
-      })
+      }
+      // 模板未声明计数单位时保持原值/继承，不能借模板把题目显式设置清掉。
+      if (template.countUnit) fields.countUnit = template.countUnit
+      patch(fields)
     }
 
     const patchNumber = (fields: SpecObject) => {
@@ -362,6 +369,11 @@ export default defineComponent({
                       updateQuestion(q(), 'answer', joinAnswerBlanks(parts))
                     }}
                   />
+                  <div class="spec-checks">
+                    {checkbox(spec.cloze === true, (checked) => patch({
+                      cloze: checked ? true : undefined,
+                    }), '完形填空（保留完形标识：整卷交卷前可修改，不出分、不揭示答案）')}
+                  </div>
                 </div>
               )
               : null}
@@ -450,9 +462,13 @@ export default defineComponent({
                       <span title="charCount">字数口径</span>
                       <select
                         class="field small"
-                        value={text(spec.charCount) || 'including_punctuation'}
-                        onChange={(e) => patch({ charCount: (e.target as HTMLSelectElement).value })}
+                        value={charCountValue.value}
+                        onChange={(e) => {
+                          const value = (e.target as HTMLSelectElement).value
+                          patch({ charCount: value ? value : undefined })
+                        }}
                       >
+                        <option value="">继承试卷</option>
                         {CHAR_COUNT_MODES.map((m) => (
                           <option value={m}>{m === 'including_punctuation' ? '含标点' : '不含标点'}</option>
                         ))}
@@ -461,17 +477,34 @@ export default defineComponent({
                     <label class="spec-field">
                       <span title="countUnit">计数单位</span>
                       <select
-                        class="field small"
-                        value={text(spec.countUnit) || 'chars'}
-                        onChange={(e) => patch({
-                          countUnit: (e.target as HTMLSelectElement).value === 'words'
-                            ? 'words'
-                            : undefined,
-                        })}
+                        class="field small spec-count-unit"
+                        value={countUnitValue.value}
+                        onChange={(e) => {
+                          const value = (e.target as HTMLSelectElement).value
+                          // 明确按字写 countUnit:"chars"，只有「继承试卷」才删除键。
+                          patch({ countUnit: value ? value : undefined })
+                        }}
                       >
+                        <option value="">继承试卷</option>
                         {COUNT_UNITS.map((u) => (
                           <option value={u}>{u === 'words' ? '按英文词' : '按字'}</option>
                         ))}
+                      </select>
+                    </label>
+                    <label class="spec-field">
+                      <span title="hardMax">字数上限</span>
+                      <select
+                        class="field small spec-hard-max"
+                        value={hardMaxValue.value}
+                        onChange={(e) => {
+                          const value = (e.target as HTMLSelectElement).value
+                          // 明确「仅提醒」写 hardMax:false；只有「继承试卷」才删除键。
+                          patch({ hardMax: value === '' ? undefined : value === 'true' })
+                        }}
+                      >
+                        <option value="">继承试卷</option>
+                        <option value="true">阻止超限输入（硬上限）</option>
+                        <option value="false">仅提醒，不阻止</option>
                       </select>
                     </label>
                   </div>
@@ -491,11 +524,8 @@ export default defineComponent({
                         patch({ inputModes: next.length ? next : ['text'] })
                       }, mode === 'handwriting' ? '手写输入（App 端暂未开放作答）' : '文字输入')
                     })}
-                    {checkbox(spec.hardMax === true, (checked) => patch({
-                      hardMax: checked ? true : undefined,
-                    }), '超过最多字数时阻止继续输入（硬上限）')}
                     {checkbox(spec.gridPaper === true, (checked) => patch({
-                      gridPaper: checked ? true : undefined,
+                      gridPaper: checked,
                     }), '使用作文格纸')}
                     {spec.gridPaper === true
                       ? numberField(`每行格数（${GRID_COLS_MIN}–${GRID_COLS_MAX}）`, numberValue(spec.gridCols), (v) => patch({
@@ -503,7 +533,7 @@ export default defineComponent({
                       }), '1')
                       : null}
                   </div>
-                  <div class="mini-hint">超过上限默认只提醒、不截断；勾选硬上限后，会使字数超限的整次输入不写入，已超限的旧答案仍可删减。作文格纸仅用于按字计数的中文长文（每行默认 20 格），按英文词计数时不显示。</div>
+                  <div class="mini-hint">字数上限选「继承试卷」才会跟随卷级设置；选「仅提醒」会明确写 hardMax:false。超过上限默认只提醒、不截断；选「阻止超限输入」后，会使字数超限的整次输入不写入，已超限的旧答案仍可删减。作文格纸仅用于按字计数的中文长文（每行默认 20 格），按英文词计数时不显示。</div>
                 </div>
               )
               : null}

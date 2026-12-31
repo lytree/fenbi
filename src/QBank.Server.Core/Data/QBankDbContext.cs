@@ -60,6 +60,8 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<EssayRecitationCardRow> EssayRecitationCards => Set<EssayRecitationCardRow>();
     public DbSet<VisualSceneDraftRow> VisualSceneDrafts => Set<VisualSceneDraftRow>();
     public DbSet<VisualSceneVersionRow> VisualSceneVersions => Set<VisualSceneVersionRow>();
+    public DbSet<QuestionBatchOverrideRow> QuestionBatchOverrides => Set<QuestionBatchOverrideRow>();
+    public DbSet<QuestionBatchHistoryRow> QuestionBatchHistory => Set<QuestionBatchHistoryRow>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -119,6 +121,10 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         model.Entity<EssayRecitationCardRow>().HasIndex(s=>new{s.AccountId,s.RecordGid,s.QuestionGid}).HasDatabaseName("ix_essay_recitation_record");
         model.Entity<VisualSceneDraftRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<VisualSceneVersionRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<QuestionBatchOverrideRow>().HasKey(r => new { r.AccountId, r.QuestionGid });
+        model.Entity<QuestionBatchOverrideRow>().HasIndex(r => new { r.AccountId, r.PaperGid });
+        model.Entity<QuestionBatchHistoryRow>().HasKey(r => r.Id);
+        model.Entity<QuestionBatchHistoryRow>().HasIndex(r => new { r.AccountId, r.PaperGid, r.Id });
         model.Entity<EssayAttemptRow>().HasIndex(a=>new{a.AccountId,a.ClientStartId}).IsUnique().HasDatabaseName("ux_essay_attempt_start");
         model.Entity<Revision>().HasIndex(r => new { r.AccountId, r.Entity, r.Gid, r.Rev });
         model.Entity<PaperVersion>().HasIndex(v => new { v.AccountId, v.PaperGid, v.Id });
@@ -487,6 +493,30 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
                                lesson_step, content_fingerprint);
         CREATE INDEX IF NOT EXISTS idx_lesson_annotations_account
           ON lesson_annotations(account_id, updated_at DESC);
+        CREATE TABLE IF NOT EXISTS question_batch_overrides(
+          account_id TEXT NOT NULL,
+          question_gid TEXT NOT NULL,
+          paper_gid TEXT NOT NULL DEFAULT '',
+          score_manual INTEGER NOT NULL DEFAULT 0,
+          type_manual INTEGER NOT NULL DEFAULT 0,
+          updated_at BIGINT NOT NULL DEFAULT 0,
+          PRIMARY KEY(account_id, question_gid)
+        );
+        CREATE INDEX IF NOT EXISTS idx_question_batch_overrides_paper
+          ON question_batch_overrides(account_id, paper_gid);
+        CREATE TABLE IF NOT EXISTS question_batch_history(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          account_id TEXT NOT NULL,
+          batch_id TEXT NOT NULL DEFAULT '',
+          paper_gid TEXT NOT NULL DEFAULT '',
+          action TEXT NOT NULL DEFAULT '',
+          value_text TEXT NOT NULL DEFAULT '',
+          payload_json TEXT NOT NULL DEFAULT '[]',
+          created_at BIGINT NOT NULL DEFAULT 0,
+          undone_at BIGINT NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_question_batch_history_paper
+          ON question_batch_history(account_id, paper_gid, id DESC);
         """);
 
     /// <summary>

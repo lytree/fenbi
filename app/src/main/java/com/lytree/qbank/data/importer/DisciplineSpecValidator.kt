@@ -66,6 +66,9 @@ object DisciplineSpecValidator {
         if (o.has("gridPaper") && o.opt("gridPaper") !is Boolean) {
             throw IllegalArgumentException("gridPaper 必须是布尔值")
         }
+        if (o.has("cloze") && o.opt("cloze") !is Boolean) {
+            throw IllegalArgumentException("cloze 必须是布尔值")
+        }
         if (o.has("gridCols")) {
             val cols = o.opt("gridCols")
             if (cols !is Int || cols < ResponseSpec.GRID_COLS_MIN || cols > ResponseSpec.GRID_COLS_MAX) {

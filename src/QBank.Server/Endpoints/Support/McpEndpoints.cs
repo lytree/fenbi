@@ -480,7 +480,10 @@ public static class McpEndpoints
                 foreach (var (question, patch) in pending)
                 {
                     var merged = MergeQuestionPatch(question, patch);
+                    var previousScore = question.Score;
+                    var previousType = question.Type;
                     ContentStore.FillQuestion(question, merged, now);
+                    await QuestionBatchPolicy.MarkManualAsync(db, account.Id, question, previousScore, previousType, now);
                     if (patch.TryGetProperty("position", out var position) && position.TryGetInt32(out var pos))
                     {
                         question.Position = pos;
@@ -1058,7 +1061,10 @@ public static class McpEndpoints
         }
         var now = Api.Now();
         var merged = MergeQuestionPatch(question, patch);
+        var previousScore = question.Score;
+        var previousType = question.Type;
         ContentStore.FillQuestion(question, merged, now);
+        await QuestionBatchPolicy.MarkManualAsync(db, accountId, question, previousScore, previousType, now);
         if (patch.TryGetProperty("position", out var position) && position.TryGetInt32(out var pos))
         {
             question.Position = pos;

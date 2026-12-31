@@ -783,7 +783,20 @@ object QuestionCardBinder {
         val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_note_bg else R.color.fb_note_bg)
         val inputs = ArrayList<android.widget.EditText>()
         val unitInputs = ArrayList<android.widget.EditText?>()
-        val fixedUnit = response?.number?.unit?.takeIf { it.isNotBlank() }.orEmpty()
+        fun clozeMessage(filled: Int): String {
+            val label = when { filled == 0 -> "未答"; filled >= count -> "全部完成"; else -> "部分完成" }
+            return "完形填空：${label}（${filled}/${count} 空）· 整卷交卷后统一判分"
+        }
+        val clozeProgress = if (response?.cloze == true && !revealNow && !readOnly) {
+            TextView(ctx).apply {
+                text = clozeMessage(values.count { it.isNotBlank() })
+                textSize = 12f * fontScale
+                setTextColor(hintColor)
+                setPadding((16 * density).toInt(), (6 * density).toInt(), (16 * density).toInt(), (4 * density).toInt())
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                b.optionsBox.addView(this)
+            }
+        } else null
         // Match the actual pane; first-layout and split pane widths are not available at bind time.
 
         fun centeredWidthParams(): LinearLayout.LayoutParams {
@@ -799,6 +812,7 @@ object QuestionCardBinder {
                 if (numberText.isEmpty()) "" else "$numberText $unitText".trim()
             }
             answers[q.id] = if (parts.all { it.isBlank() }) "" else parts.joinToString("||")
+            clozeProgress?.text = clozeMessage(parts.count { it.isNotBlank() })
             (cb.onTextAnswerChanged ?: cb.onAnswerChanged)(q)
         }
 
@@ -878,8 +892,9 @@ object QuestionCardBinder {
                 inputs.add(edit)
                 val unitEdit = if (number) {
                     android.widget.EditText(ctx).apply {
-                        setText(initialUnit.ifBlank { fixedUnit })
-                        hint = fixedUnit.ifBlank { "单位" }
+                        // 不代填单位：即使题干给了标准单位也只作提示，作答留空，避免可选单位题被悄悄带上单位提交。
+                        setText(initialUnit)
+                        hint = if (response?.number?.unitRequired == true) "单位（必填）" else "单位（可省略）"
                         minHeight = (48 * density).toInt()
                         minWidth = (44 * density).toInt()
                         maxWidth = (84 * density).toInt()

@@ -161,18 +161,48 @@ export async function serverSaveQuestion(
   })
 }
 
+export interface QuestionBatchResult {
+  paperGid: string
+  batchId: string | null
+  updated: { gid: string; rev: number; updatedAt: number }[]
+  skipped: string[]
+  totalScore: number
+}
+export interface QuestionBatchHistory {
+  batchId: string
+  action: 'set_score' | 'set_type'
+  valueText: string
+  createdAt: number
+  undoneAt: number
+}
 export async function serverBatchQuestions(
   session: ServerSession,
   paperGid: string,
-  input: { action: 'set_score' | 'set_type'; score?: number; type?: string; questions: { gid: string; baseRev: number }[] },
-): Promise<{ paperGid: string; updated: { gid: string; rev: number; updatedAt: number }[] }> {
+  input: { action: 'set_score' | 'set_type'; score?: number; type?: string; overrideManual?: boolean; questions: { gid: string; baseRev: number }[] },
+): Promise<QuestionBatchResult> {
   return request(session, `/v1/papers/${encodeURIComponent(paperGid)}/questions/batch`, {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),
   })
 }
-
+export async function serverPreviewQuestionBatch(
+  session: ServerSession,
+  paperGid: string,
+  input: { action: 'set_score' | 'set_type'; score?: number; type?: string; overrideManual?: boolean; questions: { gid: string; baseRev: number }[] },
+): Promise<QuestionBatchResult> {
+  return request(session, `/v1/papers/${encodeURIComponent(paperGid)}/questions/batch/preview`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
+  })
+}
+export async function serverQuestionBatchHistory(session: ServerSession, paperGid: string): Promise<{ batches: QuestionBatchHistory[] }> {
+  return request(session, `/v1/papers/${encodeURIComponent(paperGid)}/questions/batch/history`)
+}
+export async function serverUndoQuestionBatch(session: ServerSession, paperGid: string, batchId: string): Promise<QuestionBatchResult> {
+  return request(session, `/v1/papers/${encodeURIComponent(paperGid)}/questions/batch/${encodeURIComponent(batchId)}/undo`, {
+    method: 'POST',
+  })
+}
 export async function serverPaperCompleteness(
   session: ServerSession,
   paperGid: string,
@@ -214,6 +244,7 @@ export interface ImportCommitResponse {
 }
 
 export interface ImportCandidateQuestionDto {
+  cloze?: boolean
   tempId?: string
   type?: string
   stem?: string

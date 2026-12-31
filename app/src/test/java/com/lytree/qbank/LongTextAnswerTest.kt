@@ -326,4 +326,14 @@ class LongTextAnswerTest {
         assertEquals("输入数值（可带单位）", EnglishInput.blankPlaceholder(true))
         assertEquals("请填写英文答案，交卷后待人工评分。", EnglishInput.writingPlaceholder())
     }
+    @Test
+    fun explicit_chars_and_soft_limit_override_paper_words_hard_limit_with_grid() {
+        val q = Question(type = QuestionType.SUBJECTIVE, responseJson =
+            """{"version":1,"kind":"longText","countUnit":"chars","hardMax":false,"gridPaper":true,"gridCols":40}""")
+        val rules = LongTextRules.forQuestion(q, PaperTextConfig(hardMax = true, countUnit = "words"))
+        assertEquals("chars", rules.countUnit)
+        assertFalse(rules.hardMax)
+        assertTrue(rules.gridPaper)
+        assertEquals(40, rules.gridCols)
+    }
 }

@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
-  gridCellWidth, gridPaperLayout, insertParagraphIndent, normalizeGridCols,
+  gridCellWidth, gridPaperLayout, gridPaperCellSize, insertParagraphIndent, normalizeGridCols,
 } from '../shared/domain/gridPaper'
 
+it('preserves 40 manuscript columns inside a narrow scrolling container', () => {
+  expect(gridPaperCellSize(337, 40)).toBe(12)
+  expect(gridPaperCellSize(337, 40) * 40).toBe(480)
+  expect(gridPaperLayout('中'.repeat(40), 40).lines).toBe(1)
+  expect(gridPaperLayout('中'.repeat(41), 40).lines).toBe(2)
+  expect(gridPaperCellSize(337, 20) * 20).toBeLessThanOrEqual(337)
+})
 describe('作文格纸版面计算', () => {
   it('全角 1 格、ASCII 半格，按每行格数折算行数', () => {
     expect(gridCellWidth('中')).toBe(1)

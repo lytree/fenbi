@@ -72,6 +72,8 @@ internal object NumberAnswerParser {
     fun unitMatches(actual: String, spec: NumberSpec): Boolean {
         val expected = normalizeUnit(spec.unit)
         if (expected.isBlank()) return actual.isBlank() || !spec.unitRequired
+        // 可选单位允许省略；必填单位缺单位即不匹配；错误单位两种模式都拒绝。
+        if (normalizeUnit(actual).isBlank()) return !spec.unitRequired
         val canonicalAliases = spec.unitAliases.entries.associate { (alias, target) ->
             normalizeUnit(alias) to normalizeUnit(target)
         }

@@ -393,7 +393,13 @@ public static class SyncPush
                 await PaperVersioning.CaptureOnceAsync(db, account.Id, existing.PaperGid, "publish", now);
                 if (op == "disable") existing.Disabled = 1;
                 else if (op == "enable") existing.Disabled = 0;
-                else ContentStore.FillQuestion(existing, payload, now);
+                else
+                {
+                    var previousScore = existing.Score;
+                    var previousType = existing.Type;
+                    ContentStore.FillQuestion(existing, payload, now);
+                    await QuestionBatchPolicy.MarkManualAsync(db, account.Id, existing, previousScore, previousType, now);
+                }
                 existing.Rev += 1;
                 existing.UpdatedAt = now;
                 var questionChange = Accounts.RecordChange(db, account.Id, "question", gid,

@@ -28,6 +28,6 @@ public sealed class Question
     [Column("response_json")] public string ResponseJson { get; set; } = "";
     [Column("grading_json")] public string GradingJson { get; set; } = "";
     [Column("disabled")] public int Disabled { get; set; }
-    [Column("rev")] public int Rev { get; set; } = 1;
+    [ConcurrencyCheck, Column("rev")] public int Rev { get; set; } = 1;
     [Column("updated_at")] public long UpdatedAt { get; set; }
 }

@@ -34,7 +34,7 @@ enum class QuestionType(val code: String, val label: String, val hasOptions: Boo
                 s in setOf("multi", "多选", "多选题", "多项选择", "multiple", "multiplechoice", "2") -> MULTI
                 s in setOf("uncertain", "不定项", "不定项选择题", "不定项选择", "partial", "3") -> UNCERTAIN
                 s in setOf("judge", "truefalse", "判断", "判断题", "tf", "bool", "boolean", "4") -> TRUE_FALSE
-                s in setOf("fill", "填空", "填空题", "blank", "cloze", "5") -> FILL
+                s in setOf("fill", "填空", "填空题", "blank", "cloze", "完形", "完形填空", "完形填空题", "5") -> FILL
                 s in setOf(
                     "subjective", "主观", "主观题", "简答", "简答题", "申论", "综应", "综合应用能力",
                     "材料分析", "材料分析题", "论述", "论述题", "解答题", "6"
