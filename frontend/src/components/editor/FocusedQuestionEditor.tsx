@@ -2,7 +2,7 @@ import { editorIcon, editorIconLabel } from './EditorActionIcon'
 import { WorkbenchPanel, WorkbenchRow } from '../layout/WorkbenchParts'
 import WorkbenchSplitter from '../layout/WorkbenchSplitter'
 
-import { computed, defineComponent, h, nextTick, ref, watch, type VNodeArrayChildren } from 'vue'
+import { computed, defineComponent, h, nextTick, onMounted, onBeforeUnmount, ref, watch, type VNodeArrayChildren } from 'vue'
 import QuestionCard from './QuestionCard'
 import QTextField from '../common/QTextField'
 import { currentQuestions, currentSheet, state, TYPE_SHORT, visibleIndexes, isSelected, toggleSelected, groupAt, addQuestionToGroup, updateQuestion, markDirty, refreshGroups, ungroupMaterial, askConfirm, askText, toast } from '../../store'
@@ -22,11 +22,13 @@ export default defineComponent({
  setup(p) {
    const collapsed = ref(new Set<number>())
    const materialFocus = ref<number|null>(null)
-   const wideDirectory=()=>window.innerWidth/uiScale.level>=1000
+   const layout=ref<HTMLElement>()
+   // CSS treats the actual editor container at 900px as an overlay; viewport width alone is wrong when resized or zoomed.
+   const wideDirectory=()=>((layout.value?.parentElement?.clientWidth||window.innerWidth/uiScale.level)>900)
    const reading=ref(false), directoryOpen=ref(wideDirectory()), linkDialog=ref<HTMLDialogElement>(), linkSet=ref(new Set<number>()), linkQuery=ref(''), linkStart=ref<number|null>(null)
    const qs=computed(()=>currentQuestions())
    const indexes=computed(()=>visibleIndexes())
-   const index=computed(()=> {const i=qs.value.findIndex(q=>q._uid===state.focused);return i>=0?i:indexes.value[0]??-1})
+   const index=computed(()=> {const i=qs.value.findIndex(q=>q._uid===state.focused);return (p.materials?i>=0:indexes.value.includes(i))?i:indexes.value[0]??-1})
    const group=computed(()=>groupAt(state.groups,index.value))
    const selectedMaterial=computed(()=>state.groups.find(g=>qs.value[g.start]?._uid===materialFocus.value)??group.value??state.groups[0])
    const material=computed(()=>p.materials?selectedMaterial.value:group.value)
@@ -34,10 +36,30 @@ export default defineComponent({
    const dir=ref<HTMLElement>()
    const scrollPositions=new Map<number,number>()
    const readRef=ref<HTMLElement>()
+   let resizeObserver:ResizeObserver|undefined
+   const wide=ref(wideDirectory())
+   const syncDirectoryWidth=()=>{
+      const next=wideDirectory()
+      if(next===wide.value)return
+      wide.value=next
+      directoryOpen.value=next&&!reading.value
+   }
+   onMounted(()=>{
+      syncDirectoryWidth()
+      if(typeof ResizeObserver!=='undefined'&&layout.value?.parentElement){
+         resizeObserver=new ResizeObserver(syncDirectoryWidth)
+         resizeObserver.observe(layout.value.parentElement)
+      }
+      window.addEventListener('resize',syncDirectoryWidth)
+   })
+   onBeforeUnmount(()=>{resizeObserver?.disconnect();window.removeEventListener('resize',syncDirectoryWidth)})
+   watch(()=>uiScale.level,()=>void nextTick(syncDirectoryWidth))
    // Keep the chosen question independent of multi-selection and preserve group reading position.
-   const choose=(i:number)=>{const q=qs.value[i];if(!q)return;state.focused=q._uid;materialFocus.value=groupAt(state.groups,i)?qs.value[groupAt(state.groups,i)!.start]._uid:null;if(!groupAt(state.groups,i))reading.value=false;if(window.innerWidth/uiScale.level<1000)directoryOpen.value=false;void nextTick(()=>{if(panel.value)panel.value.scrollTop=0})}
+   const choose=(i:number)=>{const q=qs.value[i];if(!q||(!p.materials&&!indexes.value.includes(i)))return;state.focused=q._uid;materialFocus.value=groupAt(state.groups,i)?qs.value[groupAt(state.groups,i)!.start]._uid:null;if(!groupAt(state.groups,i))reading.value=false;if(!wideDirectory())directoryOpen.value=false;void nextTick(()=>{if(panel.value)panel.value.scrollTop=0})}
    watch(()=>currentSheet(),()=>{collapsed.value=new Set();materialFocus.value=null;reading.value=false;scrollPositions.clear();directoryOpen.value=wideDirectory()})
    watch(()=>p.materials,()=>{reading.value=false;directoryOpen.value=wideDirectory()})
+   // A filter can invalidate the currently displayed question without changing the saved focus or selection.
+   watch(index,()=>{if(!group.value)reading.value=false;void nextTick(()=>{if(panel.value)panel.value.scrollTop=0})})
    function beginLinks(g:Group) { linkStart.value=qs.value[g.start]._uid;linkSet.value=new Set(qs.value.slice(g.start,g.end+1).map(q=>q._uid));linkQuery.value='';linkDialog.value?.showModal() }
    const linkGroup=computed(()=>state.groups.find(g=>qs.value[g.start]?._uid===linkStart.value))
    const linkPlan=computed(()=>planMaterialLinks(qs.value,linkGroup.value,linkSet.value))
@@ -75,20 +97,20 @@ export default defineComponent({
       for(const q of qs.value.slice(actual.start,actual.end+1)){q.material=value;q._issues=null}
       markDirty();refreshGroups()
    }
-   function groupRow(g:Group) {const first=qs.value[g.start];const id=first._uid;return <div class="v2-group-row" key={'g'+id} data-material-start={g.start}><button class="ed-icon-only" title="展开或收起材料题组" aria-label="展开或收起材料题组" aria-expanded={!collapsed.value.has(id)} onClick={()=>{const next=new Set(collapsed.value);next.has(id)?next.delete(id):next.add(id);collapsed.value=next}}>{editorIcon(collapsed.value.has(id)?'right':'down')}</button><button class="v2-group-name" onClick={()=>{choose(g.start);materialFocus.value=id;reading.value=true}}><b>材料 {state.groups.indexOf(g)+1} · {plain(first.material,18)}</b><small>第 {g.start+1}–{g.end+1} 题 · {g.end-g.start+1} 道</small></button><button class="ed-icon-only" title="材料组操作" aria-label="材料组操作" onClick={()=>beginLinks(g)}>{editorIcon("more")}</button></div>}
+   function groupRow(g:Group) {const first=qs.value[g.start];const id=first._uid;return <div class="v2-group-row" key={'g'+id} data-material-start={g.start}><button class="ed-icon-only" title="展开或收起材料题组" aria-label="展开或收起材料题组" aria-expanded={!collapsed.value.has(id)} onClick={()=>{const next=new Set(collapsed.value);next.has(id)?next.delete(id):next.add(id);collapsed.value=next}}>{editorIcon(collapsed.value.has(id)?'right':'down')}</button><button class="v2-group-name" onClick={()=>{const visible=indexes.value.find(i=>i>=g.start&&i<=g.end);if(visible===undefined)return;choose(visible);materialFocus.value=id;reading.value=true}}><b>材料 {state.groups.indexOf(g)+1} · {plain(first.material,18)}</b><small>第 {g.start+1}–{g.end+1} 题 · {g.end-g.start+1} 道</small></button><button class="ed-icon-only" title="材料组操作" aria-label="材料组操作" onClick={()=>beginLinks(g)}>{editorIcon("more")}</button></div>}
    function row(i:number,child:boolean){const q=qs.value[i];return <WorkbenchRow class="v2-question-row" key={q._uid} uid={q._uid} question child={child} active={i===index.value} selectable checked={isSelected(q._uid)} number={i+1} title={plain(q.stem,100)||'（待编写题干）'} meta={TYPE_SHORT[q.type]+' · '+scoringBasisLabel(q)+(q.disabled?' · 已隐藏':'')} selectLabel={'选择第'+(i+1)+'题'} menuLabel={'第'+(i+1)+'题操作'} onSelect={()=>choose(i)} onToggle={()=>toggleSelected(q._uid)}/> }
    function directory() {
       let prev=-1
-      const nodes=p.materials?state.groups.map((g,i)=>h('button',{key:qs.value[g.start]._uid,class:['v2-material-row',selectedMaterial.value?.start===g.start&&'active'],onClick:()=>{materialFocus.value=qs.value[g.start]._uid;directoryOpen.value=false;void nextTick(()=>{if(panel.value)panel.value.scrollTop=0})}},[h('b',`材料 ${i+1} · ${plain(qs.value[g.start].material,36)}`),h('small',`第 ${g.start+1}–${g.end+1} 题 · ${g.end-g.start+1} 道`)])):indexes.value.map(i=>{const g=groupAt(state.groups,i),header=g&&g.start!==prev;if(g)prev=g.start;else prev=-1;return h('div',{key:qs.value[i]._uid},[header?groupRow(g!):null,(!g||!collapsed.value.has(qs.value[g.start]._uid))?row(i,!!g):null] as unknown as VNodeArrayChildren)})
+      const nodes=p.materials?state.groups.map((g,i)=>h('button',{key:qs.value[g.start]._uid,class:['v2-material-row',selectedMaterial.value?.start===g.start&&'active'],onClick:()=>{materialFocus.value=qs.value[g.start]._uid;if(!wideDirectory())directoryOpen.value=false;void nextTick(()=>{if(panel.value)panel.value.scrollTop=0})}},[h('b',`材料 ${i+1} · ${plain(qs.value[g.start].material,36)}`),h('small',`第 ${g.start+1}–${g.end+1} 题 · ${g.end-g.start+1} 道`)])):indexes.value.map(i=>{const g=groupAt(state.groups,i),header=g&&g.start!==prev;if(g)prev=g.start;else prev=-1;return h('div',{key:qs.value[i]._uid},[header?groupRow(g!):null,(!g||!collapsed.value.has(qs.value[g.start]._uid))?row(i,!!g):null] as unknown as VNodeArrayChildren)})
       return h(WorkbenchPanel,{class:'v2-directory',title:p.materials?'材料目录':'题目目录',meta:p.materials?state.groups.length+' 份':indexes.value.length+' / '+qs.value.length+' 题',bodyClass:'v2-dir-scroll'},{actions:()=>h('button',{class:'v2-close-dir ed-icon-only',title:'关闭目录','aria-label':'关闭目录',onClick:()=>directoryOpen.value=false},[editorIconLabel('close','关闭')]),default:()=>nodes})
    }
-   const groupActions=(g:Group)=><div class="v2-material-banner"><div class="v2-line"><b>材料 {state.groups.indexOf(g)+1} · {plain(qs.value[g.start].material,42)}</b><small>{g.end-g.start+1} 道共享题</small><div class="v2-spacer"/><button class="ed-icon-only" title={reading.value?'收起材料':'阅读材料'} aria-label={reading.value?'收起材料':'阅读材料'} onClick={()=>{reading.value=!reading.value;directoryOpen.value=!reading.value}}>{editorIconLabel(reading.value?'collapse':'book',reading.value?'收起材料':'阅读材料')}</button><button class="ed-icon-only" title="编辑材料" aria-label="编辑材料" onClick={()=>void editMaterial(g)}>{editorIconLabel("pen","编辑材料")}</button><button class="ed-icon-only" title="关联设置" aria-label="关联设置" onClick={()=>beginLinks(g)}>{editorIconLabel("link","关联设置")}</button><button onClick={()=>void unlink(index.value)}>解除关联</button></div><div class="v2-line v2-group-nav">{qs.value.slice(g.start,g.end+1).map((q,j)=><button key={q._uid} class={{active:index.value===g.start+j}} onClick={()=>choose(g.start+j)}>{g.start+j+1}</button>)}</div></div>
+   const groupActions=(g:Group)=><div class="v2-material-banner"><div class="v2-line"><b>材料 {state.groups.indexOf(g)+1} · {plain(qs.value[g.start].material,42)}</b><small>{g.end-g.start+1} 道共享题</small><div class="v2-spacer"/><button class="ed-icon-only" title={reading.value?'收起材料':'阅读材料'} aria-label={reading.value?'收起材料':'阅读材料'} onClick={()=>{reading.value=!reading.value;directoryOpen.value=!reading.value}}>{editorIconLabel(reading.value?'collapse':'book',reading.value?'收起材料':'阅读材料')}</button><button class="ed-icon-only" title="编辑材料" aria-label="编辑材料" onClick={()=>void editMaterial(g)}>{editorIconLabel("pen","编辑材料")}</button><button class="ed-icon-only" title="关联设置" aria-label="关联设置" onClick={()=>beginLinks(g)}>{editorIconLabel("link","关联设置")}</button><button onClick={()=>void unlink(index.value)}>解除关联</button></div><div class="v2-line v2-group-nav">{qs.value.slice(g.start,g.end+1).map((q,j)=><button key={q._uid} class={{active:index.value===g.start+j}} disabled={!indexes.value.includes(g.start+j)} title={!indexes.value.includes(g.start+j)?"不符合当前筛选":undefined} onClick={()=>choose(g.start+j)}>{g.start+j+1}</button>)}</div></div>
    function readPane(g:Group){const id=qs.value[g.start]._uid;return <section class="v2-reading" key={id}><header class="v2-line"><b>共享材料</b><button class="ed-icon-only" title="收起材料" aria-label="收起材料" onClick={()=>{reading.value=false;directoryOpen.value=true}}>{editorIconLabel("close","收起")}</button></header><div class="v2-read-scroll" ref={el=>{if(el&&el instanceof HTMLElement&&el!==readRef.value){readRef.value=el;el.scrollTop=scrollPositions.get(id)??0}}} onScroll={e=>scrollPositions.set(id,(e.currentTarget as HTMLElement).scrollTop)} innerHTML={renderStem(qs.value[g.start].material)}/></section>}
-   function editPane(g:Group){const first=qs.value[g.start];return <WorkbenchPanel class="v2-main-panel" title="编辑材料" meta={g.end-g.start+1+" 道关联题"} bodyClass="v2-form-scroll" v-slots={{actions:()=> <><button onClick={()=>beginLinks(g)}>管理关联</button><button class="primary" onClick={()=>{const q=addQuestionToGroup(g.start);if(q){choose(qs.value.findIndex(x=>x._uid===q._uid));state.view='list'}}}>＋ 新建子题</button></>,default:()=> <><p class="v2-material-banner">修改后，组内所有子题共享同一材料。当前版本材料组要求题号连续。</p><QTextField key={first._uid} profile="block" rows={10} modelValue={first.material} ariaLabel="共享材料正文" onUpdate:modelValue={(text:string)=>{for(let i=g.start;i<=g.end;i++){qs.value[i].material=text;qs.value[i]._issues=null}markDirty()}} onBlur={()=>refreshGroups()}/><h3>关联题目</h3>{qs.value.slice(g.start,g.end+1).map((q,j)=><div class="v2-line v2-link-row"><b>第 {g.start+j+1} 题</b><span class="v2-ellipsis">{plain(q.stem,100)}</span><button onClick={()=>{choose(g.start+j);state.view='list'}}>打开题目</button><button onClick={()=>void unlink(g.start+j)}>解除关联</button></div>)}</>}}/>}
+   function editPane(g:Group){const first=qs.value[g.start];return <WorkbenchPanel class="v2-main-panel" title="编辑材料" meta={g.end-g.start+1+" 道关联题"} bodyClass="v2-form-scroll" v-slots={{actions:()=> <><button onClick={()=>beginLinks(g)}>管理关联</button><button class="primary" onClick={()=>{const q=addQuestionToGroup(g.start);if(q){choose(qs.value.findIndex(x=>x._uid===q._uid));state.view='list'}}}>＋ 新建子题</button></>,default:()=> <><p class="v2-material-banner">修改后，组内所有子题共享同一材料。当前版本材料组要求题号连续。</p><QTextField key={first._uid} profile="block" rows={10} modelValue={first.material} ariaLabel="共享材料正文" onUpdate:modelValue={(text:string)=>{for(let i=g.start;i<=g.end;i++){qs.value[i].material=text;qs.value[i]._issues=null}markDirty()}} onBlur={()=>refreshGroups()}/><h3>关联题目</h3>{qs.value.slice(g.start,g.end+1).map((q,j)=><div class="v2-line v2-link-row"><b>第 {g.start+j+1} 题</b><span class="v2-ellipsis">{plain(q.stem,100)}</span><button disabled={!indexes.value.includes(g.start+j)} title={!indexes.value.includes(g.start+j)?"不符合当前筛选":undefined} onClick={()=>{choose(g.start+j);state.view='list'}}>打开题目</button><button onClick={()=>void unlink(g.start+j)}>解除关联</button></div>)}</>}}/>}
    return ()=>{
       const q=qs.value[index.value],g=material.value
-      return h('div',{class:['v2-focus',reading.value&&!p.materials?'v2-reading-mode':'',!directoryOpen.value&&'v2-dir-closed',q&&!p.materials&&!reading.value&&"v4-question-focus"]},[
-        h('button',{class:'v2-show-dir',onClick:()=>{directoryOpen.value=!directoryOpen.value;reading.value=false}},directoryOpen.value?'收起目录':'题目 / 材料目录'),
+      return h('div',{ref:layout,class:['v2-focus',reading.value&&!p.materials?'v2-reading-mode':'',!directoryOpen.value&&'v2-dir-closed',q&&!p.materials&&!reading.value&&"v4-question-focus"]},[
+        h('button',{class:'v2-show-dir','aria-expanded':directoryOpen.value,onClick:()=>{directoryOpen.value=!directoryOpen.value;reading.value=false}},directoryOpen.value?'收起目录':'题目 / 材料目录'),
         !reading.value?directory():null,
         reading.value&&g&&!p.materials?readPane(g):null,
         (!reading.value||g&&!p.materials)?h(WorkbenchSplitter,{key:reading.value?'reading':'directory',storageKey:reading.value?'material-reading':'paper-directory',label:reading.value?'调整材料宽度':'调整题目目录宽度'}):null,

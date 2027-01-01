@@ -400,6 +400,12 @@ export default defineComponent({
     // 搜索防抖：过滤一次要扫整卷（逐题算校验），按字实时过滤在千题规模下会明显掉帧
     const queryInput = ref(state.query)
     let queryTimer: number | undefined
+    // Programmatic scope changes (such as creating a blank question) must clear the displayed search as well.
+    watch(()=>state.query,v=>{
+      if(v===queryInput.value)return
+      window.clearTimeout(queryTimer)
+      queryInput.value=v
+    })
     const navigationSnapshot = (): PaperNavigation => ({
       home: showHome.value,
       set: paperIdentity(state.paper, state.sets),

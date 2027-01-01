@@ -550,6 +550,8 @@ export function addQuestion(afterIndex?: number, type: QuestionType = 'single') 
   qs.splice(at, 0, q)
   state.expanded = [q._uid]
   state.focused = q._uid
+  // An explicit creation must be editable even if an old search/filter excludes its blank contents.
+  if (!visibleIndexes().includes(at)) { state.query = ''; resetFilters() }
   markDirty()
   refreshGroups()
   return q
