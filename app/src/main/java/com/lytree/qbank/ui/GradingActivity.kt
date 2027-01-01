@@ -183,7 +183,7 @@ class GradingActivity : AppCompatActivity() {
             lineSpacingDp = 4f,
         )
         b.btnViewPrivatePages.visibility = if (r.serverRev > 0 && recordGid.isNotBlank()) View.VISIBLE else View.GONE
-        b.tvMyAnswer.text = r.userAnswer.ifBlank { if (r.serverRev > 0) "（无文字；如有照片，请核对中心原稿）" else "（没有文字作答）" }
+        b.tvMyAnswer.text = (com.lytree.qbank.ui.exam.TranslationSentences.readable(q,r.userAnswer)?:r.userAnswer).ifBlank { if (r.serverRev > 0) "（无文字；如有照片，请核对中心原稿）" else "（没有文字作答）" }
         val reference = buildString {
             if (q.answer.isNotBlank()) append("参考答案：\n").append(q.answer)
             if (q.keywords.isNotBlank()) append("\n评分要点（仅参考）：").append(q.keywords)

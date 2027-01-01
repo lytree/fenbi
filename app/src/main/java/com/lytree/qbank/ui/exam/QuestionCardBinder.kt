@@ -1091,6 +1091,16 @@ object QuestionCardBinder {
         val rules = LongTextRules.forQuestion(q, cb.paperTextConfig)
         val english = EnglishInput.isEnglishQuestion(q, cb.paperTextConfig.paperProfile)
         val initial = (answerState?.payload as? String) ?: answers[q.id].orEmpty()
+        val sentences=TranslationSentences.source(q)
+        val parts=sentences?.let{TranslationSentences.draft(it,initial)}
+        if(sentences!=null&&parts!=null){
+            val view=TranslationSentenceView(ctx,sentences,parts,rules,night,fontScale,readOnly,{cb.structuredLocked?.invoke()==true||readOnly}){value->
+                if(!readOnly&&cb.structuredLocked?.invoke()!=true){answers[q.id]=value;cb.onTextAnswerChanged?.invoke(q)?:cb.onAnswerChanged(q)}
+            }
+            val wrap=LinearLayout(ctx).apply{orientation=LinearLayout.VERTICAL;val h=ctx.resources.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start);setPadding(h,0,h,0);addView(view)}
+            if(showInk&&!readOnly)wrap.addView(touchedButton(ctx,"手写批注",ContextCompat.getColor(ctx,if(night)R.color.fb_night_text_meta else R.color.fb_text_meta),density,fontScale).apply{setOnClickListener{cb.onInkClicked(q)}})
+            b.optionsBox.addView(wrap);return
+        }
         val inputColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_body)
         val hintColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_hint)
         val metaColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_meta)

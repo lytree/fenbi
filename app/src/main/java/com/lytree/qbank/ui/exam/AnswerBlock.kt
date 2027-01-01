@@ -155,7 +155,7 @@ object AnswerSummary {
         )
 
         // 右栏：你的答案（颜色直接说明对错）
-        b.tvMineValue.text = displayUserAnswer?.takeIf { it.isNotBlank() }
+        b.tvMineValue.text = TranslationSentences.readable(q,userAnswer) ?: displayUserAnswer?.takeIf { it.isNotBlank() }
             ?: userAnswer.ifBlank { ctx.getString(R.string.answer_unanswered) }
         b.tvMineValue.setTextColor(
             ContextCompat.getColor(

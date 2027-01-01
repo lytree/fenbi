@@ -36,6 +36,7 @@ object DisciplineSpecValidator {
             }
             if (!validTask) throw IllegalArgumentException("taskKind 非法：$taskRaw")
         }
+        if(o.has("translationSentences")&&(o.opt("version")!=1||kind!="longText"||o.optString("taskKind")!="translation"||o.optBoolean("gridPaper")||ResponseSpec.parseTranslationItems(o)==null))throw IllegalArgumentException("translationSentences 无效")
         if (o.has("inputModes")) {
             val modes = o.optJSONArray("inputModes")
                 ?: throw IllegalArgumentException("inputModes 必须是数组")

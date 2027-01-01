@@ -1,3 +1,4 @@
+import { translationSentences } from './translation-sentences'
 /**
  * 结构化作答 / 评分规格的解析与校验。
  *
@@ -296,7 +297,7 @@ function checkOrderAnswer(out: SpecIssue[], q: Pick<Question, 'answer'>, fragmen
  */
 export function responseSpecIssues(
   value: unknown,
-  q: Pick<Question, 'type' | 'answer'>,
+  q: Pick<Question, 'type' | 'answer'> & Partial<Pick<Question,'stem'|'material'>>,
 ): SpecIssue[] {
   const out: SpecIssue[] = []
   if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) return out
@@ -311,6 +312,9 @@ export function responseSpecIssues(
   }
   if (obj.taskKind !== undefined && !TASK_KINDS.includes(String(obj.taskKind) as (typeof TASK_KINDS)[number])) {
     addIssue(out, 'error', `taskKind 非法：${String(obj.taskKind)}`)
+  }
+  if (obj.translationSentences !== undefined && !translationSentences(obj,q.type,q.stem??'',q.material??'')) {
+    addIssue(out, 'error', '翻译分句需要2–30条有效唯一ID，原句必须来自题干或材料；仅适用于普通翻译长文本')
   }
   if (obj.inputModes !== undefined) {
     if (!Array.isArray(obj.inputModes)) {

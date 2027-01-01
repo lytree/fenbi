@@ -1,3 +1,4 @@
+import TranslationSentenceControl, {canTranslateBySentence} from './TranslationSentenceControl'
 import { ref } from 'vue'
 import { clozeStatusText, exam, expectedBlankCount, isClozeQuestion, matchItems, gapScratchFor, updateGapScratch, fillAnswerText, responseSpec, type ExamResponse } from '../../features/exam/exam'
 import { renderInline } from '../../shared/render/markdown'
@@ -265,6 +266,7 @@ export function useAnswerBlock(
 
   const SubjectiveBlock = ({ q }: { q: Question }) => {
     const r = responseOf(q)
+    if(canTranslateBySentence(q,r.text))return <TranslationSentenceControl question={q} value={r.text} config={paperTextConfig} locked={locked(q)} onInput={value=>{if(!locked(q))r.text=value}}/>
     return longTextBlock(q, r.text, (value) => { r.text = value }, {
       labelBase: '主观',
       placeholder: '在此输入作答内容',

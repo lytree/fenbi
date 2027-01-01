@@ -1,3 +1,4 @@
+import {readableTranslation} from '../../shared/domain/translation-sentences'
 import {webState} from '../../shared/api/web-state'
 import { useActionMenu } from '../common/action-menu'
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -291,7 +292,7 @@ export default defineComponent({
       if (blank) {
         cells.push({
           k: '你的答案',
-          v: a.userAnswer.trim() ? renderStem(a.userAnswer) : '<span class="pv-ph">未作答</span>',
+          v: a.userAnswer.trim() ? renderStem(readableTranslation(a.snapshot?.content,a.userAnswer)??a.userAnswer) : '<span class="pv-ph">未作答</span>',
           cls: userCls(result.cls),
           long: true,
         })
@@ -305,7 +306,7 @@ export default defineComponent({
         cells.push({ k: '正确答案', v: std ? esc(std) : '—', cls: 'g' })
         cells.push({
           k: '你的答案',
-          v: a.userAnswer.trim() ? esc(answerText(a.type, a.userAnswer)) : '未作答',
+          v: a.userAnswer.trim() ? esc(readableTranslation(a.snapshot?.content,a.userAnswer)??answerText(a.type, a.userAnswer)) : '未作答',
           cls: userCls(result.cls),
         })
       }

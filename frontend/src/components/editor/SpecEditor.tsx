@@ -453,6 +453,7 @@ export default defineComponent({
                         {TASK_KINDS.map((k) => <option value={k}>{TASK_KIND_LABEL[k]} · {k}</option>)}
                       </select>
                     </label>
+                    {spec.taskKind==='translation' && <label class="spec-field"><span>翻译分句（可选：每行 ID|题面原句）</span><textarea class="field small" aria-label="翻译分句配置" rows={3} value={Array.isArray(spec.translationSentences)?spec.translationSentences.map(item=>{const v=specObject(item);return (v?.id??'')+'|'+(v?.text??'')}).join('\n'):''} placeholder="s1|第一句原文" onChange={e=>{const raw=(e.target as HTMLTextAreaElement).value;patch({translationSentences:raw.trim()?raw.split(/\r?\n/).map(line=>{const i=line.indexOf('|');return i<0?{id:line,text:''}:{id:line.slice(0,i),text:line.slice(i+1)}}):undefined})}}/></label>}
                     {numberField('最少字数', numberValue(spec.minChars), (v) => patch({ minChars: v.trim() ? Number(v) : undefined }), '1')}
                     {numberField('最多字数', numberValue(spec.maxChars), (v) => patch({ maxChars: v.trim() ? Number(v) : undefined }), '1')}
                     {numberField('建议字数', numberValue(spec.recommendedChars), (v) => patch({

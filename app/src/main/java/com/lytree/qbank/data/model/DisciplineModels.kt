@@ -161,7 +161,8 @@ data class ResponseSpec(
     /** 每行格数 10–40，缺省 20。 */
     val gridCols: Int = GRID_COLS_DEFAULT,
     /** 完形填空标识：复用填空容器，但整卷交卷前可修改、不出分、不揭示答案。 */
-    val cloze: Boolean = false
+    val cloze: Boolean = false,
+    val translationSentences: List<ResponseItem> = emptyList()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("version", version)
@@ -187,6 +188,7 @@ data class ResponseSpec(
         putItems("lefts", lefts)
         putItems("rights", rights)
         putItems("fragments", fragments)
+        putItems("translationSentences", translationSentences)
         if (kind == "number" && number != null) {
             put("number", JSONObject().apply {
                 put("toleranceAbs", number.toleranceAbs)
@@ -260,6 +262,16 @@ data class ResponseSpec(
             }
         }
 
+        fun parseTranslationItems(o:JSONObject):List<ResponseItem>? {
+            val a=o.optJSONArray("translationSentences")?:return null
+            if(a.length() !in 2..30)return null
+            val ids=mutableSetOf<String>();val rows=mutableListOf<ResponseItem>();val pattern=Regex("^[A-Za-z][A-Za-z0-9_-]{0,31}$")
+            for(i in 0 until a.length()){
+                val v=a.optJSONObject(i)?:return null;val id=v.opt("id") as? String?:return null;val text=v.opt("text") as? String?:return null
+                if(!pattern.matches(id)||!ids.add(id)||text.isBlank()||text!=text.trim()||text.length>2000||text.contains('\n')||text.contains('\r'))return null
+                rows.add(ResponseItem(id,text))
+            };return rows
+        }
         fun fromJson(raw: String?): ResponseSpec? {
             if (raw.isNullOrBlank()) return null
             return runCatching {
@@ -286,7 +298,8 @@ data class ResponseSpec(
                     countUnit = normalizeCountUnit(o.optString("countUnit")),
                     gridPaper = o.optBoolean("gridPaper", false),
                     gridCols = normalizeGridCols(o.optInt("gridCols", GRID_COLS_DEFAULT)),
-                    cloze = o.optBoolean("cloze", false)
+                    cloze = o.optBoolean("cloze", false),
+                    translationSentences = parseTranslationItems(o).orEmpty()
                 )
             }.getOrNull()
         }

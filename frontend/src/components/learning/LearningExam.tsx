@@ -1,3 +1,4 @@
+import TranslationSentenceControl, {canTranslateBySentence} from '../exam/TranslationSentenceControl'
 import { LearnerGlyph, LearnerIconLabel } from './LearnerIcon'
 import {webState} from '../../shared/api/web-state'
 import {
@@ -757,6 +758,7 @@ export default defineComponent({
         )
       }
       if(q.type==='order') return <OrderAnswerControl question={q} response={r} locked={locked} onChange={instant=>{if(instant)void saveNow();else scheduleSave()}}/>
+      if(canTranslateBySentence(q,r.text))return <div class="le-subjective"><TranslationSentenceControl question={q} value={r.text} config={exam.paperTextConfig} locked={locked} onInput={value=>{if(!locked){r.text=value;scheduleSave()}}} onBlur={()=>void saveNow()}/>{q.type==='subjective'&&privatePractice()&&<PrivatePageUploader key={q.serverGid} question={q} disabled={locked}/>}</div>
       return longTextBlock(q, r.text, (value) => { r.text = value }, locked, {
         labelBase: questionLabel(q, TYPE_LABEL[q.type]),
         withPrivateUpload: true,

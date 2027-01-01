@@ -1,3 +1,4 @@
+import {readableTranslation} from '../../shared/domain/translation-sentences'
 import { LearnerGlyph, LearnerIconLabel } from './LearnerIcon'
 import PrivateRecordTransferPanel from '../grading/PrivateRecordTransferPanel'
 import {observeStudyGeneration} from '../../features/learning/study-recovery'
@@ -649,6 +650,8 @@ export default defineComponent({
 
 /** 结构化答案优先使用冻结的作答状态；不重新判分，不从当前题目推断历史答案。 */
 function structuredAnswer(a:LearningAnswer):string {
+  const translation=a.hasSnapshot?readableTranslation(a,a.userAnswer):null
+  if(translation!==null)return translation+((a.privatePageCount??0)>0?' · 私有答卷图片 '+a.privatePageCount+' 页':'')
   if(a.type==='subjective'&&(a.privatePageCount??0)>0)return (a.userAnswer.trim()?a.userAnswer+' · ':'')+'私有答卷图片 '+a.privatePageCount+' 页'
   let state=a.answerState
   if(typeof state==='string'){try{state=JSON.parse(state)}catch{/* old summary */}}
