@@ -644,7 +644,7 @@ class PaperListFragment : Fragment(), Refreshable {
         viewLifecycleOwner.lifecycleScope.launch {
             val context=requireContext()
             val s=CloudSync.load(context)
-            val (privateAvailable,essayAvailable)=withContext(Dispatchers.IO) {
+            val (privateAvailable,essayAvailable,mathAvailable)=withContext(Dispatchers.IO) {
                 val privateAvailable=if(s==null||!paper.isLocallyUsable||paper.gid.isBlank()) false else runCatching {
                     val full=db.getPaper(paper.id)
                     full!=null && com.lytree.qbank.data.ai.PrivateMixedPracticeRules.supports(full.questions,com.lytree.qbank.data.ai.PrivatePaperPracticeClient(context).capability(s),com.lytree.qbank.data.ai.PrivateMixedPracticeRules.enabled(context))
@@ -654,12 +654,13 @@ class PaperListFragment : Fragment(), Refreshable {
                     val client=EssayLearningClient(context)
                     client.capability(s)&&client.catalog(s).papers.any{it.gid==paper.gid}
                 }catch(e:CancellationException){throw e}catch(_:Exception){false}
-                privateAvailable to essayAvailable
+                val mathAvailable=if(s==null||paper.gid.isBlank()||paper.profile.name!="MATH")false else try{val client=com.lytree.qbank.data.cloud.MathTimedClient(context,s);client.capability()&&client.catalog().papers.any{it.gid==paper.gid}}catch(e:CancellationException){throw e}catch(_:Exception){false}
+                Triple(privateAvailable,essayAvailable,mathAvailable)
             }
-            if(isAdded && _binding!=null && CloudSync.load(context)==s) showPaperMetaActions(paper,privateAvailable,essayAvailable)
+            if(isAdded && _binding!=null && CloudSync.load(context)==s) showPaperMetaActions(paper,privateAvailable,essayAvailable,mathAvailable)
         }
     }
-    private fun showPaperMetaActions(paper:Paper,privateAvailable:Boolean,essayAvailable:Boolean) {
+    private fun showPaperMetaActions(paper:Paper,privateAvailable:Boolean,essayAvailable:Boolean,mathAvailable:Boolean) {
         val actions = arrayOf(
             "随机顺序开考（打乱大题 / 材料组）",
             "打印版（A4 / PDF）",
@@ -670,9 +671,10 @@ class PaperListFragment : Fragment(), Refreshable {
             "改考试地区（${paper.examRegion.ifBlank { "未填" }}）",
             if (paper.isLocallyUsable) "试卷详情 · 按题型预览" else "下载后预览试卷",
         ) + (if(privateAvailable) arrayOf("纸质答卷练习（不限时）") else emptyArray()) +
-            (if(essayAvailable) arrayOf("申论训练（严格计时）") else emptyArray())
+            (if(essayAvailable) arrayOf("申论训练（严格计时）") else emptyArray()) + (if(mathAvailable) arrayOf("数学限时正式作答（中心收件）") else emptyArray())
         val privateIndex=if(privateAvailable)8 else -1
         val essayIndex=if(essayAvailable)8+(if(privateAvailable)1 else 0) else -1
+        val mathIndex=if(mathAvailable)8+(if(privateAvailable)1 else 0)+(if(essayAvailable)1 else 0) else -1
         FbDialog.list(requireContext(), title = paper.name, items = actions) { index ->
             when (index) {
                 0 -> startExam(paper.id, paper.name, order = "random")
@@ -710,6 +712,7 @@ class PaperListFragment : Fragment(), Refreshable {
                 )
                 privateIndex -> if(privateAvailable) startActivity(Intent(requireContext(),PrivatePaperPracticeActivity::class.java).putExtra(PrivatePaperPracticeActivity.PAPER,paper.id))
                 essayIndex -> if(essayAvailable) startActivity(Intent(requireContext(),EssayLearningActivity::class.java).putExtra(EssayLearningActivity.PAPER,paper.gid))
+                mathIndex -> if(mathAvailable) startActivity(Intent(requireContext(),com.lytree.qbank.ui.math.MathTimedActivity::class.java).putExtra(com.lytree.qbank.ui.math.MathTimedActivity.PAPER,paper.gid))
             }
         }
     }

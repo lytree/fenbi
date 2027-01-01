@@ -74,6 +74,7 @@ public static class PrivateAnswerTransfer
         if(record.Status!=SessionContract.RecordStatusDone)throw Conflict();
         var answer=await db.RecordAnswers.AsNoTracking().SingleOrDefaultAsync(x=>x.RecordGid==recordGid&&x.QuestionGid==questionGid,ct);
         if(answer is null||answer.Position!=snapshot.Position)throw Conflict();
+        if(await MathTimedReceipt.IsManagedAsync(db,owner,recordGid))throw Conflict();
         var managed=await db.EssayAttempts.AsNoTracking().SingleOrDefaultAsync(x=>x.AccountId==owner&&x.RecordGid==recordGid,ct);
         var fingerprint=PrivateAnswerPages.Fingerprint(JsonSerializer.SerializeToUtf8Bytes(new
         {

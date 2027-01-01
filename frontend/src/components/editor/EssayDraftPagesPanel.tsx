@@ -11,7 +11,7 @@ const digest=async(file:File)=>{try{return crypto.subtle?Array.from(new Uint8Arr
 const bytesEqual=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((v,i)=>v===b[i])
 export default defineComponent({
  name:'EssayDraftPagesPanel',
- props:{recordGid:{type:String,required:true},questionGid:{type:String,required:true},canReceive:Boolean,
+ props:{recordGid:{type:String,required:true},questionGid:{type:String,required:true},canReceive:Boolean,label:{type:String,default:"申论纸质原稿"},
     onPendingChange:Function as PropType<(value:boolean)=>void>},
  setup(p){
   const manifest=ref<PrivateAnswerManifest|null>(null),pending=ref<Upload|null>(null),expected=ref(1),order=ref(1),busy=ref(false),error=ref(''),notice=ref('')
@@ -84,7 +84,7 @@ export default defineComponent({
    catch(e){if(e instanceof ServerRequestError&&e.status===409)await load();throw e}
   })
   watch(()=>p.canReceive,(next,old)=>{if(old&&!next&&manifest.value&&!busy.value)void run(load)})
-  return()=> <div class="essay-private-pages" aria-label="申论纸质原稿">
+  return()=> <div class="essay-private-pages" aria-label={p.label}>
    <b>纸质原稿（私有图片）</b><button class="ghost sm" disabled={busy.value} onClick={()=>void run(load)}>{manifest.value?'刷新原稿清单':'读取原稿清单'}</button>
    {error.value?<p role="alert">{error.value}</p>:null}{notice.value?<p role="status">{notice.value}</p>:null}
    {manifest.value?<><p>有效 {pages.value.length}/{manifest.value.expectedPages} 页 · 缺页 {(Array.isArray(manifest.value.missingPages)?manifest.value.missingPages.join('、'):manifest.value.missingPages)||'无'} · 清单 v{manifest.value.revision}</p>

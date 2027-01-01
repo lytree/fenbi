@@ -499,7 +499,7 @@ public static class PrivateAnswerRecordTransfer
         PrivateAnswerTransfer.ExactOutgoing(config,owner,targetCenter,targetAccount);
         var record=await db.Records.AsNoTracking().SingleOrDefaultAsync(r=>r.AccountId==owner&&r.Gid==recordGid,ct)??throw Conflict();
         ValidateRecord(record,AndroidAuthoritativeEnabled(config));
-        if(await db.EssayAttempts.AsNoTracking().AnyAsync(x=>x.RecordGid==recordGid,ct)||
+        if(await db.MathTimedAttempts.AsNoTracking().AnyAsync(x=>x.RecordGid==recordGid,ct)||await db.EssayAttempts.AsNoTracking().AnyAsync(x=>x.RecordGid==recordGid,ct)||
            await db.PrivateAnswerTransferReceipts.AsNoTracking().AnyAsync(x=>x.AccountId==owner&&x.RecordGid==recordGid&&x.IntroducedCommitment!=0,ct))throw Conflict();
         var paper=await ContentStore.LoadPaperAsync(db,owner,record.PaperGid)??throw Conflict();
         var items=await db.RecordItems.AsNoTracking().Where(x=>x.RecordGid==recordGid).OrderBy(x=>x.Position).Take(MaxQuestions+1).ToListAsync(ct);
@@ -643,7 +643,7 @@ public static class PrivateAnswerRecordTransfer
                await db.DraftAnswers.IgnoreQueryFilters().AsNoTracking().AnyAsync(x=>x.RecordGid==gid,ct)||
                await db.GradingRevisions.AsNoTracking().AnyAsync(x=>x.RecordGid==gid,ct)||
                await db.ReviewEvents.AsNoTracking().AnyAsync(x=>x.RecordGid==gid,ct)||
-               await db.EssayAttempts.AsNoTracking().AnyAsync(x=>x.RecordGid==gid,ct)||
+               await db.MathTimedAttempts.AsNoTracking().AnyAsync(x=>x.RecordGid==gid,ct)||await db.EssayAttempts.AsNoTracking().AnyAsync(x=>x.RecordGid==gid,ct)||
                await db.PrivateAnswerPageSets.AsNoTracking().AnyAsync(x=>x.RecordGid==gid,ct)||
                await db.AiGradingJobItems.AsNoTracking().AnyAsync(x=>x.RecordGid==gid,ct))throw Conflict();
             var ownerRows=db.PrivateAnswerPages.AsNoTracking().Where(x=>x.AccountId==owner);

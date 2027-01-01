@@ -17,6 +17,7 @@ public static class GradingService
     {
         var record = await db.Records.FirstOrDefaultAsync(r => r.AccountId == accountId && r.Gid == recordGid, ct)
             ?? throw new InvalidOperationException("RECORD_NOT_FOUND");
+        if(await MathTimedReceipt.IsManagedAsync(db,accountId,recordGid))throw new InvalidOperationException("MATH_ALREADY_FROZEN");
         if(await EssayAttemptClock.IsManagedAsync(db,accountId,recordGid))throw new InvalidOperationException("ESSAY_SPECIALIZED_REQUIRED");
         var answers = await db.RecordAnswers.Where(a => a.RecordGid == recordGid).ToListAsync(ct);
         var imageAnswered = await FrozenImageAnswersAsync(db,accountId,recordGid,ct);

@@ -348,6 +348,8 @@ public static class SyncPush
         {
             var attemptRecord=entity=="record"?gid:Api.Text(payload,"recordGid",
                 entity=="record_tombstone"?gid:SplitPair(gid)?.Record??"");
+            if(attemptRecord.Length>0&&await MathTimedReceipt.IsManagedAsync(db,account.Id,attemptRecord))
+                return PushRejected(index,"MATH_ATTEMPT_MANAGED","数学限时答卷不可通过旧同步接口提交或修改");
             if(attemptRecord.Length>0&&await EssayAttemptClock.IsManagedAsync(db,account.Id,attemptRecord))
                 return PushRejected(index,"ESSAY_ATTEMPT_MANAGED","申论专用会话不可通过旧同步接口提交或修改");
         }

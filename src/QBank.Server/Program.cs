@@ -23,6 +23,7 @@ builder.Services.AddHttpClient("grading-ai").ConfigurePrimaryHttpMessageHandler(
 builder.Services.AddHttpClient("visual-model", client=>client.Timeout=TimeSpan.FromSeconds(20)).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false});
 builder.Services.AddHostedService<AiGradingWorker>();
 builder.Services.AddHostedService<EssayAttemptExpiryWorker>();
+builder.Services.AddHostedService<MathTimedExpiryWorker>();
 // 题库导入 / 媒体上传不限制 multipart 体积（请求体上限在下面一并放开）。
 builder.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = long.MaxValue);
 // 局域网自动发现：UDP 48787 应答探测包 + mDNS 广告 _qbank._tcp.local，
