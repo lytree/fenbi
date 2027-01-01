@@ -1,4 +1,6 @@
 /** Browser-only material reading position. Never contains answer or source text. */
+import {isEnglishQuestion} from './englishInput'
+
 const storageKey='qbank.local.chinese.material-reading.v1'
 const maxEntries=100
 type Entry={key:string;top:number}
@@ -12,6 +14,13 @@ export function chineseMaterialReadingKey(identity:string,sessionId:string,quest
  if(!identity||!sessionId||!questionId||!material.trim()||(profile.toUpperCase()!=='CHINESE'&&!subject.includes('语文')))return ''
  // All identity/source inputs are length-framed and hashed; never store their raw values.
  return hash([identity,sessionId,questionId,material])
+}
+/** English reading uses the same bounded local store, separately namespaced from Chinese writing. */
+export function materialReadingKey(identity:string,sessionId:string,questionId:string,material:string,profile:string,subject:string):string{
+ const chinese=chineseMaterialReadingKey(identity,sessionId,questionId,material,profile,subject)
+ if(chinese)return chinese
+ if(!identity||!sessionId||!questionId||!material.trim()||!isEnglishQuestion({subject},profile))return ''
+ return hash(['english',identity,sessionId,questionId,material])
 }
 const read=(storage:Pick<Storage,'getItem'>):Entry[]=>{
  try{const raw:unknown=JSON.parse(storage.getItem(storageKey)||'[]');return Array.isArray(raw)?raw.filter(x=>x&&typeof x.key==='string'&&/^[0-9a-f]{16}$/.test(x.key)&&Number.isSafeInteger(x.top)&&x.top>=0).slice(0,maxEntries):[]}catch{return []}

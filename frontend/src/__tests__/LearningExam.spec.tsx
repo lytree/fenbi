@@ -426,6 +426,28 @@ describe('LearningExam 常驻导航与答题卡', () => {
     expect(document.activeElement).toBe(materialButton.element)
   })
 
+  it('英语阅读弹出原文返回本题位置，换题和作答互不覆盖', async () => {
+    closeExam(false)
+    const first = question(41, 'A shared English passage.'), second = question(42, first.material)
+    first.subject = '英语'; second.subject = 'English'
+    startExam([first, second], '阅读恢复', { preset: 'paper_exam' })
+    const w = await mountExam()
+    responseOf(first).text = 'B'
+    const open = async () => {
+      await w.get('.le-mobile-material').trigger('click'); await nextTick()
+      return document.querySelector<HTMLElement>('.le-material-dialog .le-material-body')!
+    }
+    const close = async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await nextTick() }
+    const body = await open(); expect(body).toBeTruthy(); body.scrollTop = 820; await close()
+    expect((await open()).scrollTop).toBe(820); await close()
+    await w.get('.le-footer-next').trigger('click'); expect(exam.position).toBe(1)
+    const other = await open(); expect(other.scrollTop).toBe(0); other.scrollTop = 160; await close()
+    await w.get('.le-footer-prev').trigger('click'); expect(exam.position).toBe(0)
+    expect((await open()).scrollTop).toBe(820); await close()
+    expect(responseOf(first).text).toBe('B'); expect(responseOf(second).text).toBe('')
+    expect(exam.submitted).toBe(false)
+  })
+
   it('Alt+方向键翻题且不会在答题卡弹层后误翻', async () => {
     const w = await mountExam()
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }))

@@ -1,4 +1,4 @@
-import {chineseMaterialReadingKey,getChineseMaterialReadingPosition,saveChineseMaterialReadingPosition} from '../../shared/domain/chinese-material-reading'
+import {materialReadingKey,getChineseMaterialReadingPosition,saveChineseMaterialReadingPosition} from '../../shared/domain/chinese-material-reading'
 import {loadServerSession} from '../../shared/api/server-api'
 import {poemProjection} from '../../shared/domain/poem-inline'
 import PoemInlineControl from '../exam/PoemInlineControl'
@@ -266,7 +266,7 @@ export default defineComponent({
       if(!q)return ""
       const owner=loadServerSession()
       const identity=owner?JSON.stringify([owner.baseUrl,owner.accountId||owner.identifier]):location.origin+":local"
-      return chineseMaterialReadingKey(identity,exam.sessionId,questionGidOf(q)||String(q._uid),q.material,exam.paperProfile,q.subject??"")
+      return materialReadingKey(identity,exam.sessionId,questionGidOf(q)||String(q._uid),q.material,exam.paperProfile,q.subject??"")
     }
     function rememberMaterialReading(){
       if(!materialOpen.value||!openMaterialReadingKey||openMaterialReadingKey!==currentMaterialReadingKey())return

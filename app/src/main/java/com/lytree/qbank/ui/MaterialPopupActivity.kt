@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.doOnPreDraw
+import com.lytree.qbank.ui.layout.MaterialReadingStore
 import com.lytree.qbank.R
 import com.lytree.qbank.databinding.ActivityMaterialPopupBinding
 
@@ -23,6 +25,7 @@ class MaterialPopupActivity : AppCompatActivity() {
         const val EXTRA_MATERIAL = "material"
         const val EXTRA_NIGHT = "night"
         const val EXTRA_FONT_SCALE = "font_scale"
+        const val EXTRA_READING_KEY = "material_reading_key"
         private const val STATE_FONT_SCALE = "state_font_scale"
         private const val STATE_MATERIAL = "state_material"
     }
@@ -38,6 +41,9 @@ class MaterialPopupActivity : AppCompatActivity() {
     private var night = false
     private var fontScale = 1f
     private var material = ""
+    private var readingKey = ""
+    private var readingRestorePending = false
+    private var readingEpoch = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,6 +58,7 @@ class MaterialPopupActivity : AppCompatActivity() {
         material = savedInstanceState?.getString(STATE_MATERIAL)
             ?: intent.getStringExtra(EXTRA_MATERIAL).orEmpty()
         if (material.isBlank()) { finish(); return }
+        readingKey = intent.getStringExtra(EXTRA_READING_KEY).orEmpty()
 
         setupTitleBar()
         applyNightMode()
@@ -61,20 +68,40 @@ class MaterialPopupActivity : AppCompatActivity() {
     private fun setupTitleBar() {
         binding.titleBar.setTitle(getString(R.string.split_material_title))
         binding.titleBar.addTextAction("A-") {
+            rememberReading()
             fontScale = (fontScale - 0.15f).coerceAtLeast(0.85f)
             renderMaterial()
         }
         binding.titleBar.addTextAction("A+") {
+            rememberReading()
             fontScale = (fontScale + 0.15f).coerceAtMost(1.6f)
             renderMaterial()
         }
     }
 
+    override fun onPause() {
+        rememberReading()
+        super.onPause()
+    }
+
+    private fun rememberReading() {
+        if (::binding.isInitialized && readingKey.isNotEmpty() && !readingRestorePending)
+            MaterialReadingStore.save(this, readingKey, binding.materialScroll.scrollY)
+    }
+
     private fun renderMaterial() {
+        val token = ++readingEpoch
+        readingRestorePending = readingKey.isNotEmpty()
         // 页面空间比题目卡里大，图表按 1.4 倍高画，刻度与折线更好读
         MaterialRenderer.render(this, binding.materialContent, material, night, fontScale)
         binding.materialContent.applyNavBarBottomPadding()
         binding.materialScroll.scrollTo(0, 0)
+        if (readingKey.isNotEmpty()) binding.materialScroll.doOnPreDraw {
+            if (token == readingEpoch) {
+                binding.materialScroll.scrollTo(0, MaterialReadingStore.load(this, readingKey))
+                readingRestorePending = false
+            }
+        }
     }
 
     private fun applyNightMode() {

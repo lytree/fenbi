@@ -182,6 +182,7 @@ class ExamActivity : AppCompatActivity() {
     private var paperId = 0L
     /** 本次作答的记录 id（草稿）：一进页面就落库，标注与每题用时都按它存，交卷时转正 */
     private var recordId = 0L
+    private var materialReadingOwner = ""
     /** 记录标题（题头卷名，记录列表里显示的就是它） */
     private var recordName = ""
     /** 卷名：进页面时随试卷一起读回，顶栏缺 EXTRA_PAPER_NAME 时用它兜底（不再为标题再查一次库） */
@@ -666,6 +667,7 @@ class ExamActivity : AppCompatActivity() {
                 .copy(paperProfile = data.paperProfile)
             questionTimer = QuestionTimer(db).apply { bindRecord(recordId) }
             val paceOwner=StudyStore.currentOwner(this@ExamActivity)
+            materialReadingOwner = paceOwner.key
             val paceRequested=!reciteMode && recordId>0 && intent.getBooleanExtra(EXTRA_PACE_CONFIGURE,false) && PaceSyncCoordinator.available(this@ExamActivity)
             val savedPace=withContext(Dispatchers.IO){
                 if(recordId>0)PaceStore(db.readableDatabase).draft(paceOwner.key,recordId)?.checkpoint else null
@@ -1336,6 +1338,7 @@ class ExamActivity : AppCompatActivity() {
             },
             bindCard = { card, q, index, isLast -> bindSplitCard(card, q, index, isLast) },
             onOpenFullMaterial = { material -> openMaterialFullPage(material) },
+            readingKey = { q -> materialReadingKey(q, "split") },
             onVisibilityChanged = { open ->
                 questionMotion.cancel()
                 cancelAutoNext()
@@ -1364,11 +1367,23 @@ class ExamActivity : AppCompatActivity() {
     }
 
     /** 左栏「弹出材料」：半栏宽看不清表格 / 图表时弹到整页看（与解析页同一个页面、同一份日夜） */
+    private fun materialReadingKey(q: Question, surface: String): String {
+        if (reciteMode || submitted || materialReadingOwner.isBlank()) return ""
+        val owner = runCatching { StudyStore.currentOwner(this).key }.getOrNull() ?: return ""
+        if (owner != materialReadingOwner) return ""
+        return com.lytree.qbank.ui.layout.MaterialReadingStore.key(owner, sessionKey, recordId,
+            q.gid.ifBlank { q.id.takeIf { it > 0L }?.toString().orEmpty() }, q.material,
+            paperTextConfig.paperProfile.orEmpty(), q.subject, surface)
+    }
+
     private fun openMaterialFullPage(material: String) {
         val popup = Intent(this, MaterialPopupActivity::class.java)
         popup.putExtra(MaterialPopupActivity.EXTRA_MATERIAL, material)
         popup.putExtra(MaterialPopupActivity.EXTRA_NIGHT, nightMode)
         popup.putExtra(MaterialPopupActivity.EXTRA_FONT_SCALE, fontScale)
+        questions.getOrNull(currentPos)?.takeIf { it.material == material }?.let { q ->
+            popup.putExtra(MaterialPopupActivity.EXTRA_READING_KEY, materialReadingKey(q, "full"))
+        }
         startActivity(popup)
     }
 
@@ -2384,7 +2399,7 @@ class ExamActivity : AppCompatActivity() {
     /** 离开页面就把进度落库（交卷后不需要）。进程被杀也能从最后一次 onPause 恢复 */
     override fun onPause() {
         questionMotion.cancel()
-        if (::splitPane.isInitialized) splitPane.cancelQuestionMotion()
+        if (::splitPane.isInitialized) { splitPane.rememberMaterialReading(); splitPane.cancelQuestionMotion() }
         cancelAutoNext()
         super.onPause()
         // 正计时只在页面可见时刷 UI（用时按墙上时间算，回到页面会自动补齐）
