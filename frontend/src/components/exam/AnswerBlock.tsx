@@ -1,3 +1,5 @@
+import {poemProjection} from '../../shared/domain/poem-inline'
+import PoemInlineControl from './PoemInlineControl'
 import {clozeChoices,compatibleClozeValues} from '../../shared/domain/cloze-choices'
 import {fillResponseBlanks} from '../../features/exam/exam'
 import ClozeChoiceControl from './ClozeChoiceControl'
@@ -194,6 +196,7 @@ export function useAnswerBlock(
     const count = expectedBlankCount(q)
     const spec = responseSpec(q)
     const projection=clozeChoices(spec,q),values=fillResponseBlanks(r)
+    const poem=poemProjection(spec,q);if(poem&&!exam.submitted)return <PoemInlineControl key={q._uid} projection={poem} values={values} locked={locked(q)} onPick={(i,value)=>{if(!locked(q)){r.blanks=values.slice();while(r.blanks.length<poem.ids.length)r.blanks.push("");setBlank(q,i,value)}}}/>
     if(projection&&compatibleClozeValues(projection,values)&&!exam.submitted)return <ClozeChoiceControl key={q._uid} projection={projection} values={values} locked={locked(q)} onPick={(i,value)=>{if(!locked(q)){r.blanks=values.slice();while(r.blanks.length<projection.blanks.length)r.blanks.push('');setBlank(q,i,value)}}}/>
     const numeric = spec.kind === 'number' || !!spec.number
     if (isLongTextKind(spec.kind)) {

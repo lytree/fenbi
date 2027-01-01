@@ -90,6 +90,8 @@ public static class QuestionCompleteness
         var gradingValid = ValidJsonIfPresent(q.GradingJson);
         if (!responseValid)
             issues.Add(new("INVALID_RESPONSE_SPEC", "responseJson", "作答规格不是合法 JSON 对象"));
+        if (responseValid && !PoemInlineProjection.ValidIfPresent(q.ResponseJson,type,q.Stem,q.Material))
+            issues.Add(new("INVALID_POEM_INLINE", "responseJson", "诗文文中空位须与确认的遮挡题干和稳定编号一致"));
         if (!gradingValid)
             issues.Add(new("INVALID_GRADING_SPEC", "gradingJson", "评分规格不是合法 JSON 对象"));
 

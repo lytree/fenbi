@@ -67,6 +67,7 @@ object DisciplineSpecValidator {
         if (o.has("gridPaper") && o.opt("gridPaper") !is Boolean) {
             throw IllegalArgumentException("gridPaper 必须是布尔值")
         }
+        if(o.has("poemInline")&&com.lytree.qbank.data.model.PoemInlineSpec.parse(o)==null)throw IllegalArgumentException("poemInline 无效")
         if(o.has("clozeChoices")&&com.lytree.qbank.data.model.ClozeChoiceSpec.parse(o)==null)throw IllegalArgumentException("clozeChoices 无效")
         if (o.has("cloze") && o.opt("cloze") !is Boolean) {
             throw IllegalArgumentException("cloze 必须是布尔值")

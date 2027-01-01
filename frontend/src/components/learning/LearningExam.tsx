@@ -1,3 +1,5 @@
+import {poemProjection} from '../../shared/domain/poem-inline'
+import PoemInlineControl from '../exam/PoemInlineControl'
 import {clozeChoices,compatibleClozeValues} from '../../shared/domain/cloze-choices'
 import {fillResponseBlanks} from '../../features/exam/exam'
 import ClozeChoiceControl from '../exam/ClozeChoiceControl'
@@ -680,6 +682,7 @@ export default defineComponent({
         const count = expectedBlankCount(q)
         const spec = responseSpec(q)
         const projection=clozeChoices(spec,q),values=fillResponseBlanks(r)
+        const poem=poemProjection(spec,q);if(poem&&!exam.submitted)return <PoemInlineControl key={q._uid} projection={poem} values={values} locked={locked} onPick={(i,value)=>{if(editsLocked()||exam.submitted||pacePaused.value)return;r.blanks=values.slice();while(r.blanks.length<poem.ids.length)r.blanks.push("");setBlank(q,i,value)}}/>
         if(projection&&compatibleClozeValues(projection,values)&&!exam.submitted)return <ClozeChoiceControl key={q._uid} projection={projection} values={values} locked={locked} onPick={(i,value)=>{if(editsLocked()||exam.submitted||pacePaused.value)return;r.blanks=values.slice();setBlank(q,i,value)}}/>
         if (isLongTextKind(spec.kind)) {
           return longTextBlock(q, r.blanks[0] ?? r.text, (value) => setBlank(q, 0, value), locked, {
@@ -973,7 +976,7 @@ export default defineComponent({
                     </button> : null}
                   </div>
                 </div>
-                <div class="le-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'} onClick={e=>{const img=(e.target as HTMLElement).closest('img'); if(img?.getAttribute('src')){zoomReturnFocus.value=document.activeElement instanceof HTMLElement?document.activeElement:null;zoomSrc.value=img.getAttribute('src')??'';void nextTick(()=>zoomClose.value?.focus())}}}></div>
+                {!exam.submitted&&poemProjection(responseSpec(q),q)?null:<div class="le-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'} onClick={e=>{const img=(e.target as HTMLElement).closest('img'); if(img?.getAttribute('src')){zoomReturnFocus.value=document.activeElement instanceof HTMLElement?document.activeElement:null;zoomSrc.value=img.getAttribute('src')??'';void nextTick(()=>zoomClose.value?.focus())}}}></div>}
                 {h('div',{style:{display:'contents'}},!((exam.submitted || canShowAnswer(q)) && hasChoiceOptions(q.type))?[h(AnswerInput,{q})]:[])}
                 {isClozeQuestion(q) && !exam.submitted
                   ? <div class="le-cloze-status" role="status">{clozeStatusText(q, responseOf(q))}</div>

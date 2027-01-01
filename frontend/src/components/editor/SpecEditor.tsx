@@ -1,3 +1,4 @@
+import PoemBlankAuthor from './PoemBlankAuthor'
 import { computed, defineComponent, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 import type { Question } from '../../types'
@@ -352,6 +353,7 @@ export default defineComponent({
             {kind.value === 'blanks'
               ? (
                 <div class="spec-block">
+                  {q().type==="fill"&&!q().material.trim()&&!spec.poemInline&&!spec.cloze?<PoemBlankAuthor question={q()} onApply={value=>{updateQuestion(q(),"stem",value.masked);updateQuestion(q(),"answer",joinAnswerBlanks(value.answers));patch({version:1,kind:"blanks",expectedCount:value.ids.length,blankIds:value.ids,poemInline:value.poemInline})}}/>:null}
                   <div class="spec-block-head">
                     <span>按空填答案（每行一个空，可含 `|` 分隔的多个可接受写法）</span>
                     <span class={['spec-count', declared > 0 && actual > 0 && declared !== actual && 'bad']}>

@@ -163,7 +163,8 @@ data class ResponseSpec(
     /** 完形填空标识：复用填空容器，但整卷交卷前可修改、不出分、不揭示答案。 */
     val cloze: Boolean = false,
     val translationSentences: List<ResponseItem> = emptyList(),
-    val clozeChoices: List<ClozeChoiceRow> = emptyList()
+    val clozeChoices: List<ClozeChoiceRow> = emptyList(),
+    val poemInlineFingerprint: String? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("version", version)
@@ -190,6 +191,7 @@ data class ResponseSpec(
         putItems("rights", rights)
         putItems("fragments", fragments)
         putItems("translationSentences", translationSentences)
+        poemInlineFingerprint?.let{put("poemInline",JSONObject().put("version",1).put("source","stem").put("fingerprint",it))}
         if(clozeChoices.isNotEmpty())put("clozeChoices",JSONArray().apply{clozeChoices.forEach{row->put(JSONObject().put("blankId",row.blankId).put("options",JSONArray().apply{row.options.forEach{put(JSONObject().put("id",it.id).put("text",it.text))}}))}})
         if (kind == "number" && number != null) {
             put("number", JSONObject().apply {
@@ -302,7 +304,8 @@ data class ResponseSpec(
                     gridCols = normalizeGridCols(o.optInt("gridCols", GRID_COLS_DEFAULT)),
                     cloze = o.optBoolean("cloze", false),
                     translationSentences = parseTranslationItems(o).orEmpty(),
-                    clozeChoices=ClozeChoiceSpec.parse(o).orEmpty()
+                    clozeChoices=ClozeChoiceSpec.parse(o).orEmpty(),
+                    poemInlineFingerprint=PoemInlineSpec.parse(o)
                 )
             }.getOrNull()
         }

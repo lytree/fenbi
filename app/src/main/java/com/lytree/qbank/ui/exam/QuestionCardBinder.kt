@@ -782,6 +782,16 @@ object QuestionCardBinder {
             raw.isBlank() -> List(count) { "" }
             else -> raw.split('|', '；', ';', '\n').map { it.trim() }
         }.let { it + List((count - it.size).coerceAtLeast(0)) { "" } }.take(count)
+        val poem=com.lytree.qbank.data.model.PoemInlineSpec.project(q)
+        if(!revealNow&&!readOnly&&poem!=null){
+            b.tvStem.visibility=View.GONE
+            b.stemMedia.visibility=View.GONE
+            b.stemRich.visibility=View.GONE
+            val view=PoemInlineView(ctx,poem,values,night,fontScale,{readOnly||cb.structuredLocked?.invoke()==true}){parts->
+                if(!readOnly&&cb.structuredLocked?.invoke()!=true){answers[q.id]=if(parts.all{it.isBlank()})"" else parts.joinToString("||"){it.trim()};(cb.onTextAnswerChanged?:cb.onAnswerChanged)(q)}
+            }
+            val pad=ctx.resources.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start);view.setPadding(pad,0,pad,0);b.optionsBox.addView(view);return
+        }
         val projection=ClozePassage.project(q)
         if(!revealNow&&!readOnly&&projection!=null&&ClozePassage.compatible(projection,values)){
             val view=ClozeChoiceView(ctx,projection,values,night,fontScale,{readOnly||cb.structuredLocked?.invoke()==true}){parts->
