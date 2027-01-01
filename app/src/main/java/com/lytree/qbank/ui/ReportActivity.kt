@@ -699,6 +699,10 @@ class ReportActivity : AppCompatActivity() {
             var full: Double = 0.0,
             var seconds: Int = 0,
             var chars: Int = 0,
+            var words: Int = 0,
+            var wordRows: Int = 0,
+            var charRows: Int = 0,
+            var unresolvedCount: Int = 0,
             var subjective: Int = 0,
             var pendingReview: Int = 0,
             var firstIndex: Int = -1
@@ -718,7 +722,9 @@ class ReportActivity : AppCompatActivity() {
             s.seconds += questionTimes[r.question.id] ?: 0
             if (r.question.type == com.lytree.qbank.data.model.QuestionType.SUBJECTIVE) {
                 s.subjective++
-                s.chars += r.userAnswer.length
+                val count=com.lytree.qbank.ui.exam.WritingWordReview.summarize(r.question,r.userAnswer,record.hasQuestionSnapshot||record.contentFingerprint.isNotBlank())
+                s.chars+=count.chars;s.words+=count.words
+                if(count.usesWords)s.wordRows++;if(count.usesChars)s.charRows++;if(count.unknown)s.unresolvedCount++
                 if (r.pendingReview) s.pendingReview++
             }
         }
@@ -735,7 +741,7 @@ class ReportActivity : AppCompatActivity() {
             val pct = if (s.answered > 0) s.right * 100 / s.answered else 0
             val detail = if (s.subjective > 0) {
                 "$label · 主观题 ${s.subjective} 问 · 得分 ${trim(s.earned)}/${trim(s.full)}" +
-                    " · 约 ${s.chars} 字 · 用时 ${RecordAdapter.fmtDuration(s.seconds)}" +
+                    (if(s.wordRows>0)" · ${s.words} 词" else "") + (if(s.charRows>0)" · 约 ${s.chars} 字" else "") + (if(s.unresolvedCount>0)" · ${s.unresolvedCount} 题计数不可核对" else "") + " · 用时 ${RecordAdapter.fmtDuration(s.seconds)}" +
                     if (s.pendingReview > 0) " · ${s.pendingReview} 问待评" else ""
             } else {
                 getString(R.string.report_subject_row, label, s.right, s.answered, pct) +

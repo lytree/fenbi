@@ -60,6 +60,7 @@ class GradingActivity : AppCompatActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var recordId = 0L
     private var recordGid = ""
+    private var writingSnapshotCompatible=false
     private var results: List<AnswerResult> = emptyList()
     private var allResults: List<AnswerResult> = emptyList()
     private var index = 0
@@ -132,6 +133,7 @@ class GradingActivity : AppCompatActivity() {
                 return@launch
             }
             recordGid = record.gid
+            writingSnapshotCompatible=record.hasQuestionSnapshot||record.contentFingerprint.isNotBlank()
             modeBankId = withContext(Dispatchers.IO) {
                 if (record.paperId < 0) (-record.paperId).toString() else QBankDb.get(this@GradingActivity)
                     .getPaper(record.paperId, includeDisabled = true)?.setId?.takeIf { it > 0 }?.toString().orEmpty()
@@ -174,6 +176,7 @@ class GradingActivity : AppCompatActivity() {
             GradingWorkspace.needsReview(r) -> "待人工确认；未确认前总分按暂计显示"
             else -> "参考答案如下，请人工判定"
         }
+        com.lytree.qbank.ui.exam.WritingWordReview.describe(q,r.userAnswer,writingSnapshotCompatible)?.let{b.tvStatus.append("\n"+it)}
         bindMathText(
             plain = b.tvStem,
             rich = b.stemRich,

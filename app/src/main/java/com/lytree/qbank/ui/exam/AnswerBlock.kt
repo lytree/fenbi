@@ -73,6 +73,7 @@ object AnswerBlock {
         bindStats(b, stats, night)
         val analysis = buildString {
             append(analysisText(b.root.resources, q, r))
+            WritingWordReview.describe(q,userAnswer,snapshotCompatible&&savedResult!=null)?.let{if(isNotEmpty())append("\n\n");append(it)}
             if (r.gradedAt > 0 && r.gradingSource == "human") {
                 if (isNotBlank()) append("\n\n")
                 append("人工评分时间：").append(java.text.DateFormat.getDateTimeInstance(

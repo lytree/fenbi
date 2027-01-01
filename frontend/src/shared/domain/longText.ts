@@ -286,3 +286,13 @@ export function longTextLimitsText(rules: LongTextRules): string {
     rules.recommendedChars > 0 ? `建议 ${rules.recommendedChars} ${unit}` : '',
   ].filter(Boolean).join(' · ')
 }
+
+/** Frozen per-question word policy only, never infer a historical paper's missing defaults. */
+export function frozenWritingWordReview(question:unknown,text:string):string|null {
+  if(!question||typeof question!=='object')return null
+  const q=question as Record<string,unknown>,spec=specObject(q.responseSpec??q.responseJson)
+  if(q.type!=='subjective'||!spec||spec.kind!=='longText'||spec.taskKind!=='essay'||spec.countUnit!==COUNT_UNIT_WORDS)return null
+  const rules=longTextRulesFor({type:'subjective',subject:String(q.subject??''),responseSpec:spec}), status=longTextStatus(rules,text)
+  const limits=longTextLimitsText(rules), advice=!text.trim()?'未作答':status.overMax?'超出上限 '+(status.count-rules.maxChars)+' 词':status.belowMin?'距最低还差 '+(rules.minChars-status.count)+' 词':rules.minChars>0||rules.maxChars>0?'符合词数范围':''
+  return ['实际词数 '+status.count+' 词',limits,advice].filter(Boolean).join(' · ')
+}

@@ -1,3 +1,4 @@
+import {frozenWritingWordReview} from '../../shared/domain/longText'
 import {readableTranslation} from '../../shared/domain/translation-sentences'
 import {webState} from '../../shared/api/web-state'
 import { useActionMenu } from '../common/action-menu'
@@ -288,6 +289,7 @@ export default defineComponent({
 
       // 选择题两格：正确答案 / 你的答案（按对错着色）；填空与主观题把两边都整段铺开
       const cells: GridCell[] = []
+      const words=frozenWritingWordReview(a.snapshot?.content,a.userAnswer)
       const std = answerText(a.type, a.answer)
       if (blank) {
         cells.push({
@@ -311,6 +313,7 @@ export default defineComponent({
         })
       }
 
+      if(words)cells.push({k:'实际词数',v:esc(words),cls:'',long:true})
       return (
         <div class={['pv-q', 'static', `r-${result.cls}`]} data-uid={String(a.no)}>
           <div class="pv-tagrow">
