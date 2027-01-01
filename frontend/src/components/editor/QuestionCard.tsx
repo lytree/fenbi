@@ -16,6 +16,7 @@ import QTextField from '../common/QTextField'
 import { LEVEL1_NAMES, LEVEL_NONE, level1Of, level2NamesOf, level2Of } from '../../shared/domain/xingce'
 import LessonEditor from '../lesson/LessonEditor'
 import SpecEditor from './SpecEditor'
+import MaterialEvidenceEditor from './MaterialEvidenceEditor'
 import { hasScoringBasis, scoringBasisLabel } from '../../shared/domain/spec'
 
 /**
@@ -363,6 +364,7 @@ export default defineComponent({
                 </details>
 
                 <SpecEditor question={q} />
+                <MaterialEvidenceEditor question={q} />
 
                 <div class="qfoot">
                   <button class="ghost sm" onClick={() => addQuestion(props.index)}>在下方插入一题</button>

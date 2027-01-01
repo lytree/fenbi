@@ -24,4 +24,12 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/fb_space_12" />
+    <Button
+        android:id="@+id/btnMaterialEvidence"
+        style="@style/FbGhostButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="@dimen/fb_btn_h"
+        android:text="@string/material_evidence_locate"
+        android:visibility="gone" />
 </LinearLayout>
