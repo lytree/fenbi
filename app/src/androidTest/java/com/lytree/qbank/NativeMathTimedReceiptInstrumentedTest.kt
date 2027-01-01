@@ -2,7 +2,7 @@ package com.lytree.qbank
 
 import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
+import androidx.core.content.FileProvider
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -50,7 +50,7 @@ class NativeMathTimedReceiptInstrumentedTest {
         val prior = CloudSync.load(ctx)
         CloudSync.save(ctx, session)
         val api = MathTimedClient(ctx, session)
-        val tmp = File(ctx.cacheDir, "math-receipt-test-original.png")
+        val tmp = File(File(ctx.cacheDir,"math-camera-private").apply { mkdirs() },"math-receipt-test-original.png")
         try {
             assertTrue(runBlocking { api.capability() })
             val before = runBlocking { api.catalog() }.attempts.map { it.gid }.toSet()
@@ -73,16 +73,33 @@ class NativeMathTimedReceiptInstrumentedTest {
             assertTrue(answer.contains("$" + "x^2" + "$"))
             click(a,R.id.save)
             UiTestSync.await("formal formula receipt") { runBlocking { api.get(record) }.questions.single { it.gid==proof.gid }.text == answer }
-            val bitmap = Bitmap.createBitmap(32,32,Bitmap.Config.ARGB_8888).apply { eraseColor(0xff2b8b60.toInt()) }
-            tmp.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }; bitmap.recycle()
-            val manifest = runBlocking { api.manifest(record,proof.gid) }
             val outbox = PrivatePageOutbox(ctx)
-            val order=manifest.missing.firstOrNull() ?: manifest.expected+1
-            val pending = outbox.stage(api.owner,record,proof.gid,Uri.fromFile(tmp),order,maxOf(manifest.expected,order),manifest.revision)
-            click(a,R.id.originals,0)
-            // Synthetic fixture through the real encrypted pending queue; click the product's actual retry button.
-            click(a,R.id.originals,1+manifest.pages.size)
-            UiTestSync.await("formal original hash receipt") { runBlocking { api.matches(api.manifest(record,proof.gid),pending) } }
+            val accepted = mutableListOf<PrivatePageOutbox.Pending>()
+            repeat(2) { n ->
+                val bitmap = Bitmap.createBitmap(32,32,Bitmap.Config.ARGB_8888).apply { eraseColor(if(n==0) 0xff2b8b60.toInt() else 0xff3a6389.toInt()) }
+                tmp.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }; bitmap.recycle()
+                val contentUri = FileProvider.getUriForFile(ctx,"${ctx.packageName}.fileprovider",tmp)
+                assertEquals("content",contentUri.scheme); assertEquals("image/png",ctx.contentResolver.getType(contentUri))
+                val manifest = runBlocking { api.manifest(record,proof.gid) }
+                val order = manifest.missing.firstOrNull() ?: manifest.expected+1
+                val pending = outbox.stage(api.owner,record,proof.gid,contentUri,order,maxOf(manifest.expected,order),manifest.revision)
+                // Reopen the actual original panel to see the staged fixture before pressing native retry.
+                UiTestSync.await("math UI idle") { UiTestSync.main { a.findViewById<View>(R.id.refresh).isEnabled } }
+                click(a,R.id.nav,attempt.questions.indexOf(proof)); click(a,R.id.originals,0)
+                val retryLabel = "核对 / 重试第 ${pending.order} 页"
+                fun retryIndex(): Int = UiTestSync.main {
+                    val panel=a.findViewById<LinearLayout>(R.id.originals)
+                    (0 until panel.childCount).firstOrNull { (panel.getChildAt(it) as? TextView)?.text?.toString()==retryLabel } ?: -1
+                }
+                UiTestSync.await("native original retry $order") { retryIndex()>=0 }
+                click(a,R.id.originals,retryIndex())
+                UiTestSync.await("formal original hash receipt $order") { runBlocking { api.matches(api.manifest(record,proof.gid),pending) } }
+                UiTestSync.await("encrypted queue removed only after exact receipt") { outbox.list(api.owner,record,proof.gid).none { it.id==pending.id } }
+                accepted.add(pending)
+            }
+            assertTrue(runBlocking { api.manifest(record,proof.gid) }.let { m -> accepted.all { api.matches(m,it) } })
+            UiTestSync.await("idle before submit") { UiTestSync.main { a.findViewById<View>(R.id.refresh).isEnabled } }
+            UiDevice.getInstance(ins).takeScreenshot(File(ctx.getExternalFilesDir(null),"native-math-receipt-originals.png"))
             click(a,R.id.nav,attempt.questions.indexOf(numeric))
             text(a,args.getString("numericAnswer") ?: "3.5")
             click(a,R.id.save)
@@ -93,7 +110,7 @@ class NativeMathTimedReceiptInstrumentedTest {
             val frozen = runBlocking { api.get(record) }
             assertEquals(answer,frozen.questions.single{it.gid==proof.gid}.text)
             assertTrue(frozen.questions.single{it.gid==proof.gid}.result!!.optInt("pendingReview")>0)
-            assertTrue(runBlocking { api.manifest(record,proof.gid) }.frozenAt>0)
+            assertTrue(runBlocking { api.manifest(record,proof.gid) }.let { m -> m.frozenAt>0 && accepted.all { api.matches(m,it) } })
             click(a,R.id.nav,attempt.questions.indexOf(proof))
             UiDevice.getInstance(ins).takeScreenshot(File(ctx.getExternalFilesDir(null),"native-math-receipt-frozen.png"))
         } finally {
