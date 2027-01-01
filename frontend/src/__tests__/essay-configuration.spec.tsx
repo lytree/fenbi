@@ -19,7 +19,7 @@ it('manually configures materials and question with optional references empty, s
       expect(body.baseDraftRev).toBe(0)
       expect(body.baseRev).toBe(2)
       expect(body.configuration.questions[0]).toMatchObject({
-        gid: 'q1', revision: 4, fullCentipoints: 2000, kind: 'application', minWords: 0, maxWords: 300, formatHint:'通知标题、正文、落款、日期',
+        gid: 'q1', revision: 4, fullCentipoints: 2000, kind: 'application', minWords: 0, maxWords: 300, formatHint:'通知标题、正文、落款、日期',answerFormat:'notice-v1',
         rubric: [], referenceAnswers: [],
       })
       const m = body.configuration.materials[0]
@@ -47,6 +47,7 @@ it('manually configures materials and question with optional references empty, s
   await field('第 1 段').get('textarea').setValue('人工填写的第一段')
   await field('申论题型').get('select').setValue('application')
   await wrapper.get('textarea[aria-label="公开格式要求"]').setValue('通知标题、正文、落款、日期')
+  await wrapper.get('select[aria-label="答案输入格式"]').setValue('notice-v1')
   await field('最少字数').get('input').setValue('0')
   await field('最多字数').get('input').setValue('300')
   const link = wrapper.get('select[aria-label="添加关联材料"]')

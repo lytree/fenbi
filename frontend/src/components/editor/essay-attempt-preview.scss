@@ -47,3 +47,6 @@
 .essay-layout-material img,.essay-layout-answer .essay-stem img { max-width:100%; height:auto; cursor:zoom-in; }
 .essay-image-zoom { max-width:90vw; max-height:90vh; background:var(--bg-container); color:var(--text); border:1px solid var(--border); border-radius:var(--radius); }
 .essay-image-zoom img { display:block; max-width:100%; max-height:75vh; object-fit:contain; margin-top:8px; }
+.essay-notice-fields { display: grid; gap: 8px; }
+.essay-notice-fields > label { display: grid; gap: 4px; }
+.essay-notice-fields textarea { width: 100%; min-width: 0; }

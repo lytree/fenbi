@@ -131,3 +131,21 @@ it('switches exact frozen material identities with duplicate titles and restores
   expect(request.mock.calls.filter(c=>c[2]?.method==='PUT'||c[2]?.method==='POST')).toHaveLength(0);expect(verifiedEssayMaterials([{...materials[0],paragraphs:[{id:'p1',text:'wrong'}]}],remote.questions[0]!.material)).toEqual([])
  }finally{w.unmount()}
 })
+
+it('explicit notice has independent fields, exact canonical text, and old plain text stays plain',async()=>{
+ const remote=initial();const q={...remote.questions[0],kind:'application',answerFormat:'notice-v1'};remote.questions=[q]
+ const fields={title:'Title',salutation:'Readers',body:'First\nSecond',signature:'Author'}
+ const text='Title\nReaders\nFirst\nSecond\nAuthor'
+ const send=vi.spyOn(server,'request').mockImplementation(async(_,path,init)=>{
+  if(init?.method==='PUT'){expect(JSON.parse(String(init.body))).toEqual({baseAttemptRev:1,baseRev:0,text,sections:fields});remote.drafts=[{questionGid:'q1',text,revision:1,receivedAt:10001,...{sections:fields}}];return {draftRev:1,receivedAt:10001}}
+  return structuredClone(remote)
+ })
+ const w=mount(EssayAttemptPreview,{props:{recordGid:'r'}});await flushPromises()
+ for(const [label,key] of Object.entries({'标题':'title','称谓':'salutation','正文':'body','落款':'signature'})){await w.get('textarea[aria-label="'+label+'"]').setValue(fields[key as keyof typeof fields])}
+ expect(send.mock.calls.filter(c=>c[2]?.method==='PUT')).toHaveLength(0)
+ await w.findAll('button').find(b=>b.text()==='保存文字')!.trigger('click');await flushPromises()
+ expect((w.get('textarea[aria-label="正文"]').element as HTMLTextAreaElement).value).toBe(fields.body);w.unmount()
+ remote.drafts=[{questionGid:'q1',text,revision:2,receivedAt:10002}]
+ const old=mount(EssayAttemptPreview,{props:{recordGid:'r'}});await flushPromises()
+ expect(old.find('.essay-notice-fields').exists()).toBe(false);expect(old.get('textarea').element.value).toBe(text);old.unmount()
+})

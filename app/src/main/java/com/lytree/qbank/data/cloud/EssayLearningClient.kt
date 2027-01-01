@@ -30,8 +30,8 @@ class EssayLearningClient(private val context:Context) {
         val key get()="material:$gid:$revision"
         val text get()=title+"\n"+paragraphs.joinToString("\n"){it.text}
     }
-    data class Question(val gid:String,val position:Int,val stem:String,val material:String,val kind:String,val minWords:Int,val maxWords:Int,val full:Int,val formatHint:String="",val materials:List<MaterialSection> = emptyList())
-    data class Draft(val gid:String,val text:String,val revision:Int,val receivedAt:Long)
+    data class Question(val gid:String,val position:Int,val stem:String,val material:String,val kind:String,val minWords:Int,val maxWords:Int,val full:Int,val formatHint:String="",val materials:List<MaterialSection> = emptyList(),val answerFormat:String?=null)
+    data class Draft(val gid:String,val text:String,val revision:Int,val receivedAt:Long,val sections:EssayNoticeFields?=null)
     data class Snapshot(val attempt:Attempt,val questions:List<Question>,val drafts:Map<String,Draft>)
     data class Start(val paper:String,val revision:Int,val id:String,val mode:String,val questions:List<String>) {
         fun json()=JSONObject().put("paperGid",paper).put("publishedRevision",revision).put("clientStartId",id).put("mode",mode).put("questionGids",JSONArray(questions))
@@ -115,14 +115,16 @@ class EssayLearningClient(private val context:Context) {
         val a=attempt(j.getJSONObject("attempt"),anchor)
         require(a.gid==gid)
         val q=j.getJSONArray("questions").objects().map{v->Question(v.getString("questionGid"),v.getInt("position"),v.getString("stem"),v.getString("material"),v.getString("kind"),
-            v.getInt("minWords"),v.getInt("maxWords"),v.getInt("fullCentipoints"),v.optString("formatHint", "").takeUnless{v.isNull("formatHint")}.orEmpty(),verifiedMaterials(v.opt("materials"),v.getString("material")))}.sortedBy{it.position}
-        val d=j.getJSONArray("drafts").objects().map{v->Draft(v.getString("questionGid"),v.getString("text"),v.getInt("revision"),v.getLong("receivedAt"))}
+            v.getInt("minWords"),v.getInt("maxWords"),v.getInt("fullCentipoints"),v.optString("formatHint", "").takeUnless{v.isNull("formatHint")}.orEmpty(),verifiedMaterials(v.opt("materials"),v.getString("material")),v.opt("answerFormat") as? String)}.sortedBy{it.position}
+        val d=j.getJSONArray("drafts").objects().map{v->Draft(v.getString("questionGid"),v.getString("text"),v.getInt("revision"),v.getLong("receivedAt"),EssayNoticeFields.verified(v.opt("sections"),v.getString("text")))}
         require(q.isNotEmpty()&&q.size<=100&&q.map{it.gid}.distinct().size==q.size&&d.all{v->q.any{it.gid==v.gid}&&v.revision>0})
         return Snapshot(a,q,d.associateBy{it.gid})
     }
-    suspend fun save(s:CloudSync.Session,gid:String,q:String,attemptRev:Int,draftRev:Int,text:String):Receipt{
+    suspend fun save(s:CloudSync.Session,gid:String,q:String,attemptRev:Int,draftRev:Int,text:String,sections:EssayNoticeFields?=null):Receipt{
         require(text.length<=120000&&text.toByteArray(Charsets.UTF_8).size<=256*1024)
-        val j=call(s,"/"+enc(gid)+"/drafts/"+enc(q),"PUT",JSONObject().put("baseAttemptRev",attemptRev).put("baseRev",draftRev).put("text",text))
+        require(sections==null||sections.text==text)
+        val body=JSONObject().put("baseAttemptRev",attemptRev).put("baseRev",draftRev).put("text",text);sections?.let{body.put("sections",it.json())}
+        val j=call(s,"/"+enc(gid)+"/drafts/"+enc(q),"PUT",body)
         val r=Receipt(j.getInt("draftRev"),j.getLong("receivedAt"));require(r.revision==draftRev+1&&r.receivedAt>0)
         return r
     }

@@ -12,14 +12,21 @@ import EssayRecitationPreview from './EssayRecitationPreview'
 import EssayGradingPreview from './EssayGradingPreview'
 type AnswerSummary = { questionGid:string;hasText:boolean;validPages:number;expectedPages:number;missingPages:number[];pendingReview:boolean }
 type Attempt = { recordGid:string;revision:number;mode:string;state:string;deadlineAt:number;serverNow:number;canReceive:boolean;submitted:boolean;answers?:AnswerSummary[] }
-type Question = { questionGid:string;position:number;stem:string;material:string;kind:string;minWords:number;maxWords:number;fullCentipoints:number;formatHint?:string|null;materials?:EssayPublicMaterial[]|null }
-type Draft = { questionGid:string;text:string;revision:number;receivedAt:number }
+type Question = { questionGid:string;position:number;stem:string;material:string;kind:string;minWords:number;maxWords:number;fullCentipoints:number;formatHint?:string|null;answerFormat?:string|null;materials?:EssayPublicMaterial[]|null }
+type NoticeFields = {title:string;salutation:string;body:string;signature:string}
+const emptyNotice=():NoticeFields=>({title:"",salutation:"",body:"",signature:""})
+const noticeLabels:Record<keyof NoticeFields,string>={title:"标题",salutation:"称谓",body:"正文",signature:"落款"}
+const composeNotice=(f:NoticeFields)=>[f.title,f.salutation,f.body,f.signature].join("\n")
+const sameNotice=(a:NoticeFields|null,b:NoticeFields|null)=>!!a&&!!b&&(Object.keys(noticeLabels) as (keyof NoticeFields)[]).every(k=>a[k]===b[k])
+const verifiedNotice=(f:unknown,text:string):NoticeFields|null=>{if(!f||typeof f!=="object"||Object.keys(f).length!==4)return null;const value=f as NoticeFields;return Object.keys(noticeLabels).every(k=>typeof value[k as keyof NoticeFields]==="string")&&composeNotice(value)===text?value:null}
+type Draft = { questionGid:string;text:string;revision:number;receivedAt:number;sections?:NoticeFields|null }
 type Snapshot = {attempt:Attempt;questions:Question[];drafts:Draft[]}
 const count=(s:string)=>Array.from(s).filter(c=>!/[\t\n\v\f\r\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/u.test(c)).length
 export default defineComponent({
   name:'EssayAttemptPreview',props:{recordGid:{type:String,required:true},access:{type:String as PropType<EssayAccess>,default:'editor'},onBack:Function},
   setup(p){
     const snapshot=ref<Snapshot|null>(null),selected=ref(''),texts=ref<Record<string,string>>({}),dirty=ref<string[]>([])
+    const noticeFields=ref<Record<string,NoticeFields|null>>({})
     const bases=ref<Record<string,{draftRev:number;attemptRev:number}>>({})
     const busy=ref(false),error=ref(''),notice=ref(''),remaining=ref(0),pendingImage=ref(false)
     let timer:number|undefined;let clockTimer:number|undefined;let anchor=0;let pollBusy=false;let pollEpoch=0;let stopped=false
@@ -54,6 +61,7 @@ export default defineComponent({
     const observeHost=(element:unknown)=>{const next=element instanceof HTMLElement?element:undefined;if(host.value===next)return;resize?.disconnect();host.value=next;if(next){updateWidth();if(typeof ResizeObserver!=='undefined'){resize=new ResizeObserver(updateWidth);resize.observe(next)}}}
     const dragRatio=(e:PointerEvent)=>{if(!host.value||!wide.value||e.buttons===0)return;const area=host.value.getBoundingClientRect();changeRatio((e.clientX-area.left)/area.width*100)}
     const serverDraft=computed(()=>snapshot.value?.drafts.find(d=>d.questionGid===selected.value))
+    const displayedNotice=computed(()=>snapshot.value?.attempt.submitted?(serverDraft.value?verifiedNotice(serverDraft.value.sections,serverDraft.value.text):null):noticeFields.value[selected.value])
     const changedRemotely=computed(()=>!!bases.value[selected.value]&&(bases.value[selected.value].draftRev!==(serverDraft.value?.revision??0)||bases.value[selected.value].attemptRev!==snapshot.value?.attempt.revision))
     const canEdit=computed(()=>!!snapshot.value?.attempt.canReceive&&!snapshot.value?.attempt.submitted&&
       (snapshot.value?.attempt.mode==='practice'||remaining.value>0))
@@ -66,8 +74,8 @@ export default defineComponent({
         for(const q of next.questions){
           const id=q.questionGid,d=next.drafts.find(d=>d.questionGid===id),base=bases.value[id]
           // A lost response may still be proven accepted by the exact server revision and text.
-          if(base&&d&&d.revision===base.draftRev+1&&d.text===texts.value[id]){dirty.value=dirty.value.filter(x=>x!==id);delete bases.value[id];notice.value='服务器已确认相同文字。'}
-          if(!dirty.value.includes(id))texts.value[id]=d?.text??''
+          if(base&&d&&d.revision===base.draftRev+1&&d.text===texts.value[id]&&(!noticeFields.value[id]||sameNotice(noticeFields.value[id],verifiedNotice(d.sections,d.text)))){dirty.value=dirty.value.filter(x=>x!==id);delete bases.value[id];notice.value='服务器已确认相同文字。'}
+          if(!dirty.value.includes(id)){texts.value[id]=d?.text??'';noticeFields.value[id]=q.kind==="application"&&q.answerFormat==="notice-v1"?(d?verifiedNotice(d.sections,d.text):emptyNotice()):null}
         }
         if(!selected.value)selected.value=next.questions[0]?.questionGid??''
       }catch(e){if(stopped||epoch!==pollEpoch)return;if(p.access==='client'&&e instanceof ServerRequestError&&[401,403,404,503].includes(e.status)){snapshot.value=null}error.value=e instanceof Error?e.message:'读取答卷失败'}finally{if(epoch===pollEpoch)pollBusy=false}}
@@ -82,9 +90,12 @@ export default defineComponent({
       try{await fn()}catch(e){error.value=e instanceof Error?e.message:'操作失败'}finally{busy.value=false;void refresh()}}
     const save=()=>void op(async()=>{if(!canEdit.value||!question.value||!snapshot.value||changedRemotely.value||!dirty.value.includes(question.value.questionGid))return
       const q=question.value.questionGid,base=bases.value[q]??{draftRev:serverDraft.value?.revision??0,attemptRev:snapshot.value.attempt.revision}
-      await call('/drafts/'+encodeURIComponent(q),'PUT',{baseAttemptRev:base.attemptRev,baseRev:base.draftRev,text:texts.value[q]??''})
+      await call('/drafts/'+encodeURIComponent(q),'PUT',{baseAttemptRev:base.attemptRev,baseRev:base.draftRev,text:texts.value[q]??'',...(noticeFields.value[q]?{sections:noticeFields.value[q]}:{})})
       dirty.value=dirty.value.filter(x=>x!==q);delete bases.value[q];notice.value='服务器已接收文字。'})
     const resolveConflict=()=>void op(async()=>{if(!changedRemotely.value||!snapshot.value||!canEdit.value)return;const q=selected.value,latest=serverDraft.value;if(await askConfirm('答卷版本冲突','另一端已修改本题。当前服务器文字已显示，请确认是否保留本地文字为新草稿？','保留本地并重新核对')){bases.value[q]={draftRev:latest?.revision??0,attemptRev:snapshot.value.attempt.revision};notice.value='已重新绑定当前服务器版本；请再次明确保存。'}})
+    const markDirty=(id:string)=>{if(!snapshot.value)return;if(!dirty.value.includes(id)){dirty.value=[...dirty.value,id];bases.value[id]={draftRev:serverDraft.value?.revision??0,attemptRev:snapshot.value.attempt.revision}}}
+    const changeNotice=(id:string,key:keyof NoticeFields,value:string)=>{const f=noticeFields.value[id];if(!f)return;const next={...f,[key]:value};noticeFields.value[id]=next;texts.value[id]=composeNotice(next);markDirty(id)}
+    const convertNotice=async(id:string)=>{if(!canEdit.value||!await askConfirm("转换为通知四栏","旧原文将完整放入正文，不自动拆分。","转换"))return;const f={...emptyNotice(),body:texts.value[id]??""};noticeFields.value[id]=f;texts.value[id]=composeNotice(f);markDirty(id)}
     const submit=()=>void op(async()=>{if(!snapshot.value||dirty.value.length||pendingImage.value||!canEdit.value)return
       await call('/submit','POST',{baseAttemptRev:snapshot.value.attempt.revision});notice.value='服务器已冻结答卷。'})
     return()=>{const s=snapshot.value,q=question.value
@@ -100,8 +111,10 @@ export default defineComponent({
               onPointerdown={e=>{(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);dragRatio(e)}} onPointermove={dragRatio} onKeydown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();changeRatio(layoutRatio.value+(e.key==='ArrowLeft'?-2:2))}}}/>:null}
             <section ref={answerPane} class="essay-layout-answer" hidden={layoutMode.value==='material'}>
             <b>第 {q.position+1} 题 · {q.fullCentipoints/100} 分</b><div class="essay-stem" innerHTML={stemHtml.value} onClick={zoomImage} onKeydown={zoomImage}/>{q.formatHint?<p class="essay-format-hint"><b>格式要求：</b>{q.formatHint}</p>:null}<p>字数 {q.minWords}–{q.maxWords} · 已输入 {count(s.attempt.submitted?serverDraft.value?.text??'':texts.value[q.questionGid]??'')}</p>
+            {displayedNotice.value?<div class="essay-notice-fields">{(Object.keys(noticeLabels) as (keyof NoticeFields)[]).map(key=><label key={key}><span>{noticeLabels[key]}</span><textarea ref={key==="body"?answerInput:undefined} class="field" aria-label={noticeLabels[key]} rows={key==="body"?6:key==="signature"?2:1} disabled={!canEdit.value||busy.value} value={displayedNotice.value?.[key]??""} onInput={e=>changeNotice(q.questionGid,key,(e.target as HTMLTextAreaElement).value)}/></label>)}</div>:<>
             <textarea ref={answerInput} class="field" aria-label="文字作答" rows={9} disabled={!canEdit.value||busy.value} value={s.attempt.submitted?serverDraft.value?.text??'':texts.value[q.questionGid]??''}
               onInput={e=>{texts.value[q.questionGid]=(e.target as HTMLTextAreaElement).value;if(!dirty.value.includes(q.questionGid)){dirty.value=[...dirty.value,q.questionGid];bases.value[q.questionGid]={draftRev:serverDraft.value?.revision??0,attemptRev:s.attempt.revision}}}} />
+            {q.kind==="application"&&q.answerFormat==="notice-v1"&&canEdit.value?<button class="ghost sm" onClick={()=>void convertNotice(q.questionGid)}>保留原文并转换为通知四栏</button>:null}</>}
             {changedRemotely.value&&!s.attempt.submitted?<div role="alert" class="essay-conflict"><b>另一端已更新文字</b><p>服务器当前文字：</p><pre>{serverDraft.value?.text??'（空白）'}</pre><button class="ghost sm" disabled={busy.value} onClick={resolveConflict}>核对并保留本地版本</button></div>:null}
             <button class="primary sm" disabled={!canEdit.value||busy.value||changedRemotely.value||!dirty.value.includes(q.questionGid)} onClick={save}>保存文字</button>
             <EssayDraftPagesPanel key={q.questionGid} recordGid={p.recordGid} questionGid={q.questionGid} canReceive={canEdit.value} onPendingChange={v=>pendingImage.value=v}/>

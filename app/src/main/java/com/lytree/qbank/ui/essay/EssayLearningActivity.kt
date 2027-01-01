@@ -8,6 +8,8 @@ import android.view.View
 import android.view.MotionEvent
 import android.view.KeyEvent
 import android.widget.LinearLayout
+import android.widget.EditText
+import com.lytree.qbank.data.cloud.EssayNoticeFields
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -73,14 +75,14 @@ class EssayLearningActivity:AppCompatActivity(){
         val old=if(layoutMode()!=EssayLayoutMode.ANSWER)EssayLayoutState.rememberMaterial(previous,materialKey(),b.materialScroll.scrollY) else previous
         layoutPositions[selected]=old.copy(
             answerY=if(layoutMode()!=EssayLayoutMode.MATERIAL)b.answerScroll.scrollY else old.answerY,
-            selectionStart=if(layoutMode()!=EssayLayoutMode.MATERIAL)b.answer.selectionStart.coerceAtLeast(0) else old.selectionStart,
-            selectionEnd=if(layoutMode()!=EssayLayoutMode.MATERIAL)b.answer.selectionEnd.coerceAtLeast(0) else old.selectionEnd,
-            textY=if(layoutMode()!=EssayLayoutMode.MATERIAL)b.answer.scrollY else old.textY)
+            selectionStart=if(layoutMode()!=EssayLayoutMode.MATERIAL)activeAnswer().selectionStart.coerceAtLeast(0) else old.selectionStart,
+            selectionEnd=if(layoutMode()!=EssayLayoutMode.MATERIAL)activeAnswer().selectionEnd.coerceAtLeast(0) else old.selectionEnd,
+            textY=if(layoutMode()!=EssayLayoutMode.MATERIAL)activeAnswer().scrollY else old.textY)
     }
     private fun restoreLayout(){val id=selected;val key=materialKey();val p=layoutPositions[id]?:EssayLayoutPosition();b.layoutPanes.post{
         if(id!=selected||rendered!=id||materialKey()!=key)return@post
         if(layoutMode()!=EssayLayoutMode.ANSWER)b.materialScroll.scrollTo(0,EssayLayoutState.materialPosition(p,key))
-        if(layoutMode()!=EssayLayoutMode.MATERIAL){b.answerScroll.scrollTo(0,p.answerY);b.answer.setSelection(EssayLayoutState.cursor(p.selectionStart,b.answer.length()),EssayLayoutState.cursor(p.selectionEnd,b.answer.length()));b.answer.scrollTo(0,p.textY)}
+        if(layoutMode()!=EssayLayoutMode.MATERIAL){b.answerScroll.scrollTo(0,p.answerY);activeAnswer().let{it.setSelection(EssayLayoutState.cursor(p.selectionStart,it.length()),EssayLayoutState.cursor(p.selectionEnd,it.length()));it.scrollTo(0,p.textY)}}
     }}
     private fun chooseMaterial(key:String){val q=currentQuestion()?:return;if(!checkOwner()||q.materials.none{it.key==key})return;rememberLayout();layoutPositions[selected]=(layoutPositions[selected]?:EssayLayoutPosition()).copy(materialKey=key);renderMaterialChoice(q);restoreLayout()}
     private fun chooseLayout(mode:EssayLayoutMode){rememberLayout();layoutPositions[selected]=(layoutPositions[selected]?:EssayLayoutPosition()).copy(mode=mode);applyLayout();restoreLayout()}
@@ -125,11 +127,17 @@ class EssayLearningActivity:AppCompatActivity(){
             if(applying||!s.attempt.canEdit()||selected.isBlank())return@doAfterTextChanged
             val d=s.drafts[selected]
             val base=local[selected]?:EssayLocalJournal.LocalDraft("",s.attempt.revision,d?.revision?:0)
-            local[selected]=base.copy(text=value?.toString().orEmpty())
+            local[selected]=base.copy(text=value?.toString().orEmpty(),sections=null)
             b.receipt.text="本机未收文字；加密草稿保存中"
             handler.removeCallbacks(storeRunnable);handler.postDelayed(storeRunnable,250)
             updateWordCount();updateControls()
         }
+        fields().forEach{field->field.filters=arrayOf(android.text.InputFilter.LengthFilter(120000));field.doAfterTextChanged{
+            val s=snapshot?:return@doAfterTextChanged;if(applying||!noticeShown()||!s.attempt.canEdit()||selected.isBlank())return@doAfterTextChanged
+            val sections=noticeValue();val base=local[selected]?:EssayLocalJournal.LocalDraft("",s.attempt.revision,s.drafts[selected]?.revision?:0);local[selected]=base.copy(text=sections.text,sections=sections)
+            handler.removeCallbacks(storeRunnable);handler.postDelayed(storeRunnable,250);updateWordCount();updateControls()
+        }}
+        b.convertNotice.setOnClickListener{val s=snapshot?:return@setOnClickListener;val id=selected;if(!s.attempt.canEdit()||noticeShown())return@setOnClickListener;FbDialog.confirm(this,"旧原文完整保留在正文，不自动拆分。",title="转换为通知四栏",okText="转换",cancelText="取消",onOk={if(selected==id&&snapshot?.attempt?.canEdit()==true){val sections=EssayNoticeFields(body=b.answer.text.toString());val base=local[id]?:EssayLocalJournal.LocalDraft("",s.attempt.revision,s.drafts[id]?.revision?:0);local[id]=base.copy(text=sections.text,sections=sections);persistCurrentMessage();renderAttempt()}})}
         b.save.setOnClickListener{saveDraft()};b.submit.setOnClickListener{submitAttempt()}
         b.resolveConflict.setOnClickListener{resolveConflict()};b.discardDraft.setOnClickListener{discardDraft()}
         b.studyTools.setOnClickListener{openStudyTools(EssayStudyToolsActivity.STUDY)};b.excerpts.setOnClickListener{openStudyTools(EssayStudyToolsActivity.EXCERPTS)}
@@ -227,7 +235,7 @@ class EssayLearningActivity:AppCompatActivity(){
         b.catalog.visibility=View.GONE;b.attempt.visibility=View.VISIBLE
         b.nav.removeAllViews();navKey="";b.questionLabel.text="";b.progress.text="";b.material.removeAllViews();b.stem.removeAllViews();b.materialChoice.visibility=View.GONE;renderedMaterial=null;b.formatHint.text="";b.formatHint.visibility=View.GONE
         // The previous attempt's input must never be interactive while the new snapshot is still loading.
-        applying=true;b.answer.setText("");applying=false;updateControls()
+        clearAnswers();updateControls()
         b.titleBar.setTitle("申论答题卡")
         lifecycleScope.launch{refreshSnapshot(true)}
     }
@@ -244,7 +252,7 @@ class EssayLearningActivity:AppCompatActivity(){
                 val previous=local[q.gid]?:saved[q.gid]
                 saved[q.gid]?.let{persisted[q.gid]=it}
                 val remote=next.drafts[q.gid]
-                if(previous!=null&&remote!=null&&remote.revision==previous.draftRev+1&&remote.text==previous.text){
+                if(previous!=null&&remote!=null&&remote.revision==previous.draftRev+1&&remote.text==previous.text&&(previous.sections==null||previous.sections==remote.sections)){
                     local.remove(q.gid);persisted.remove(q.gid);withContext(Dispatchers.IO){journal.clearIf(id,q.gid,previous)}
                 }else if(previous!=null)local[q.gid]=previous
             }
@@ -256,11 +264,16 @@ class EssayLearningActivity:AppCompatActivity(){
         }catch(e:CancellationException){throw e}
         catch(e:Exception){
             online=false
-            if(e is EssayLearningClient.Failure&&e.status in listOf(401,403,404,503)){snapshot=null;b.material.removeAllViews();b.stem.removeAllViews();b.materialChoice.visibility=View.GONE;b.formatHint.text="";b.formatHint.visibility=View.GONE;applying=true;b.answer.setText("");applying=false}
+            if(e is EssayLearningClient.Failure&&e.status in listOf(401,403,404,503)){snapshot=null;b.material.removeAllViews();b.stem.removeAllViews();b.materialChoice.visibility=View.GONE;b.formatHint.text="";b.formatHint.visibility=View.GONE;clearAnswers()}
             status("中心未核对；未收文字保留、不自动发送："+(e.message?:"请重新连接"),true)
         }finally{polling=false;updateControls()}
     }
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
+    private fun fields()=listOf(b.noticeTitle,b.noticeSalutation,b.noticeBody,b.noticeSignature)
+    private fun noticeShown()=b.noticeFields.visibility==View.VISIBLE
+    private fun activeAnswer():EditText=if(noticeShown())fields().firstOrNull{it.hasFocus()}?:b.noticeBody else b.answer
+    private fun noticeValue()=EssayNoticeFields(b.noticeTitle.text.toString(),b.noticeSalutation.text.toString(),b.noticeBody.text.toString(),b.noticeSignature.text.toString())
+    private fun clearAnswers(){applying=true;b.answer.setText("");fields().forEach{it.setText("")};b.noticeFields.visibility=View.GONE;b.answer.visibility=View.VISIBLE;b.convertNotice.visibility=View.GONE;applying=false}
     private fun currentQuestion()=snapshot?.questions?.firstOrNull{it.gid==selected}
     private fun renderAttempt(){
         val s=snapshot?:return;val q=currentQuestion()?:return
@@ -284,17 +297,20 @@ class EssayLearningActivity:AppCompatActivity(){
         }
         val remote=s.drafts[q.gid];val own=local[q.gid]
         val text=if(s.attempt.submitted)remote?.text.orEmpty()else own?.text?:remote?.text.orEmpty()
-        if(b.answer.text.toString()!=text){if(!switching)rememberLayout();applying=true;b.answer.setText(text);applying=false;if(!switching)restoreLayout()}
+        val enabled=q.kind=="application"&&q.answerFormat==EssayNoticeFields.FORMAT
+        val sections=if(!enabled)null else if(!s.attempt.submitted&&own!=null)own.sections else if(remote!=null)remote.sections else if(!s.attempt.submitted)EssayNoticeFields() else null
+        if(b.answer.text.toString()!=text||noticeShown()!=(sections!=null)||(sections!=null&&noticeValue()!=sections)){if(!switching)rememberLayout();applying=true;b.answer.setText(text);b.answer.visibility=if(sections==null)View.VISIBLE else View.GONE;b.noticeFields.visibility=if(sections!=null)View.VISIBLE else View.GONE;val f=sections?:EssayNoticeFields();fields().zip(listOf(f.title,f.salutation,f.body,f.signature)).forEach{(v,t)->if(v.text.toString()!=t)v.setText(t)};applying=false;if(!switching)restoreLayout()}
+        b.convertNotice.visibility=if(enabled&&sections==null&&s.attempt.canEdit())View.VISIBLE else View.GONE
         if(switching){applyLayout();restoreLayout()}
         updateWordCount();updateControls()
     }
-    private fun updateWordCount(){val q=currentQuestion()?:return;b.wordCount.text="建议字数 "+q.minWords+"–"+q.maxWords+" · 当前 "+EssayTrainingPolicy.countWords(b.answer.text.toString())}
+    private fun updateWordCount(){val q=currentQuestion()?:return;b.wordCount.text="建议字数 "+q.minWords+"–"+q.maxWords+" · 当前 "+EssayTrainingPolicy.countWords(if(noticeShown())noticeValue().text else b.answer.text.toString())}
     private fun conflict():Boolean{
         val s=snapshot?:return false;val draft=local[selected]?:return false;val remote=s.drafts[selected]
         return draft.attemptRev!=s.attempt.revision||draft.draftRev!=(remote?.revision?:0)
     }
     private fun updateControls(){
-        val active=checkOwner();if(initialized&&!active){snapshot=null;local.clear();persisted.clear();b.catalog.removeAllViews();b.material.removeAllViews();b.stem.removeAllViews();b.materialChoice.visibility=View.GONE;b.formatHint.text="";b.formatHint.visibility=View.GONE;b.reviewContent.text="";b.summary.text="";applying=true;b.answer.setText("");applying=false;status("账号已切换；已隐藏原答卷",true)}
+        val active=checkOwner();if(initialized&&!active){snapshot=null;local.clear();persisted.clear();b.catalog.removeAllViews();b.material.removeAllViews();b.stem.removeAllViews();b.materialChoice.visibility=View.GONE;b.formatHint.text="";b.formatHint.visibility=View.GONE;b.reviewContent.text="";b.summary.text="";clearAnswers();status("账号已切换；已隐藏原答卷",true)}
         val s=snapshot;val questionReady=s!=null&&selected.isNotBlank()&&rendered==selected&&currentQuestion()!=null&&b.nav.childCount==s.questions.size
         val can=active&&!busy&&questionReady&&s?.attempt?.canEdit()==true
         val layoutReady=active&&questionReady
@@ -308,7 +324,7 @@ class EssayLearningActivity:AppCompatActivity(){
             b.clock.text=if(a.submitted)"中心已冻结" else String.format(Locale.CHINA,"%02d:%02d",secs/60,secs%60)
             if(!a.submitted&&secs==0L)status("中心截止时间已到；未收文字不能再提交，等待冻结确认")
         }else b.clock.text=when{a==null->"中心时钟未确认";a.submitted->"中心已冻结";else->"不限时"}
-        b.answer.isEnabled=can
+        b.answer.isEnabled=can;fields().forEach{it.isEnabled=can};b.convertNotice.isEnabled=can
         val own=local[selected];val remote=s?.drafts?.get(selected);val collided=conflict()
         b.save.isEnabled=can&&online&&!polling&&own!=null&&!collided
         b.save.visibility=if(a?.submitted==true)View.GONE else View.VISIBLE
@@ -360,7 +376,7 @@ class EssayLearningActivity:AppCompatActivity(){
         if(!s.attempt.canEdit()||!online||conflict())return
         handler.removeCallbacks(storeRunnable);persistCurrentMessage()
         run("等待中心文字收件…"){
-            val receipt=api.save(session,gid,q,d.attemptRev,d.draftRev,d.text)
+            val receipt=api.save(session,gid,q,d.attemptRev,d.draftRev,d.text,d.sections)
             withContext(Dispatchers.IO){journal.clearIf(gid,q,d)}
             local.remove(q);persisted.remove(q)
             // Receipt was exact for this revision; don't expose stale local text while loading next snapshot.

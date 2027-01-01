@@ -24,7 +24,8 @@ public static class EssayTrainingContract
     public sealed record Question(string Gid, int Revision, string Kind, string[] MaterialGids,
         int MinWords, int MaxWords, int FullCentipoints, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Point[]? Rubric = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? ReferenceAnswers = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FormatHint = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FormatHint = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AnswerFormat = null);
     public sealed record Paper(string Gid, int Revision, int DurationMinutes, Material[] Materials, Question[] Questions);
     public sealed record Issue(string? QuestionGid, string Field, string Code);
 
@@ -77,6 +78,7 @@ public static class EssayTrainingContract
                 Error("rubric", "INVALID_RUBRIC");
             if (q.FormatHint is not null && (q.FormatHint.Length > 500 || string.IsNullOrWhiteSpace(q.FormatHint)))
                 Error("formatHint", "INVALID_FORMAT_HINT");
+            if(q.AnswerFormat is not null && (q.AnswerFormat != EssayNoticeSections.Format || q.Kind != "application")) Error("answerFormat","INVALID_ANSWER_FORMAT");
             if (q.ReferenceAnswers is { Length: > 0 } && q.ReferenceAnswers.Any(string.IsNullOrWhiteSpace))
                 Error("referenceAnswers", "INVALID_REFERENCE");
         }

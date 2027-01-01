@@ -64,6 +64,13 @@ public static class EssayConfigurationStorageEndpoints
                 if (paper is null) return NotFound();
                 if (VersionConflict(paper, spec, baseRev) is { } conflict) return conflict;
                 var draft = await Draft(db, owner.Id, paperGid);
+                // Old editors may omit the new optional field; only an explicit null (or a changed kind) clears it.
+                if(draft is not null&&spec.Questions is not null&&payload.TryGetProperty("questions",out var inputs)&&inputs.ValueKind==JsonValueKind.Array)
+                {
+                    var prior=JsonSerializer.Deserialize<C.Paper>(draft.ConfigurationJson,JsonSerializerOptions.Web);
+                    var raw=inputs.EnumerateArray().ToArray();
+                    if(raw.Length==spec.Questions.Length)spec=spec with{Questions=spec.Questions.Select((q,i)=>q is not null&&q.Kind=="application"&&raw[i].ValueKind==JsonValueKind.Object&&!raw[i].TryGetProperty("answerFormat",out _) ? q with{AnswerFormat=prior?.Questions?.FirstOrDefault(p=>p is not null&&p.Gid==q.Gid)?.AnswerFormat} : q!).ToArray()};
+                }
                 var issues = Check(spec, await Questions(db, paperGid));
                 var json = JsonSerializer.Serialize(spec, JsonSerializerOptions.Web);
                 if (draft is not null && draft.Revision == baseDraftRev + 1 && draft.ConfigurationJson == json
