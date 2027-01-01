@@ -25,6 +25,7 @@ import { numberInputPlaceholder } from '../../shared/domain/numberInput'
 import GridPaperTextarea from '../exam/GridPaperTextarea'
 import OrderAnswerControl from '../exam/OrderAnswerControl'
 import SevenGapAnswerControl from '../exam/SevenGapAnswerControl'
+import { sevenGapProjection } from '../../features/exam/seven-gaps'
 import { renderInline, renderMaterial, renderStem } from '../../shared/render/markdown'
 import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml, questionLabel, hasChoiceOptions } from '../../shared/render/qview'
 import { api } from '../../shared/api/api'
@@ -812,6 +813,11 @@ export default defineComponent({
       )
     }
 
+    const visibleMaterial = (q: Question) => {
+      if (exam.submitted || canShowAnswer(q)) return q.material
+      const projection=sevenGapProjection(q), scratch=gapScratchFor(q)
+      return projection&&scratch?.mode==='paragraph' ? projection.paragraphs[projection.paragraphByGap[scratch.gap]] : q.material
+    }
     const Material = ({ q, popup = false }: { q: Question; popup?: boolean }) => (
       <div class={['le-material', popup && 'is-popup']}>
         <div class="le-material-head">
@@ -821,7 +827,7 @@ export default defineComponent({
             ? <button class="ghost sm learner-icon-button" title="放大 / 弹出材料" aria-label="放大 / 弹出材料" onClick={() => openOverlay('material')}><LearnerIconLabel name="expand" label="放大 / 弹出"/></button>
             : <button class="icon-btn" aria-label="关闭材料" onClick={closeOverlays}>×</button>}
         </div>
-        <div class="le-material-body" innerHTML={renderMaterial(q.material)}
+        <div class="le-material-body" innerHTML={renderMaterial(visibleMaterial(q))}
           onClick={(e) => {
             const img = (e.target as HTMLElement).closest('img')
             if (img?.getAttribute('src')) {
