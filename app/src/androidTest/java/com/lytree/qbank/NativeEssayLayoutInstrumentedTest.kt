@@ -33,9 +33,24 @@ class NativeEssayLayoutInstrumentedTest {
         val summary=remote.questions.indexOfFirst{it.kind=="summary"};val essay=remote.questions.indexOfFirst{it.kind=="essay"};val application=remote.questions.indexOfFirst{it.kind=="application"&&it.formatHint.isNotBlank()}
         require(listOf(summary,essay,application).all{it>=0})
         ActivityScenario.launch<EssayLearningActivity>(Intent(ctx,EssayLearningActivity::class.java).putExtra(EssayLearningActivity.RECORD,record)).use{scenario->
-            var active=false
-            UiTestSync.await("合成专用尝试可编辑"){scenario.onActivity{active=it.findViewById<View>(R.id.answer).isEnabled};active}
-            fun select(index:Int){scenario.onActivity{a->assertTrue(a.findViewById<ViewGroup>(R.id.nav).getChildAt(index).performClick())};ins.waitForIdleSync()}
+            fun ready(index:Int?=null):Boolean {
+                var valid=false
+                scenario.onActivity{a->
+                    val nav=a.findViewById<ViewGroup>(R.id.nav)
+                    val label=a.findViewById<TextView>(R.id.questionLabel).text.toString()
+                    valid=a.findViewById<View>(R.id.attempt).isShown&&nav.childCount==remote.questions.size&&
+                        (0 until nav.childCount).all{i->nav.getChildAt(i)?.contentDescription=="第 ${remote.questions[i].position+1} 题"}&&
+                        a.findViewById<View>(R.id.answer).isEnabled&&a.findViewById<View>(R.id.materialAndAnswer).isEnabled&&
+                        label.isNotBlank()&&(index==null||label.startsWith("第 ${remote.questions[index].position+1} 题 ·")&&nav.getChildAt(index).isSelected)
+                }
+                return valid
+            }
+            UiTestSync.await("合成专用尝试已渲染 ${remote.questions.size} 个题号且可作答"){ready()}
+            fun select(index:Int){
+                UiTestSync.await("题号导航与冻结题序一致：${remote.questions[index].position+1}"){ready()}
+                scenario.onActivity{a->val nav=a.findViewById<ViewGroup>(R.id.nav);val button=nav.getChildAt(index);assertNotNull("真实题号按钮缺失",button);assertEquals("第 ${remote.questions[index].position+1} 题",button.contentDescription);assertTrue(button.performClick())}
+                UiTestSync.await("目标题已选中且渲染：${remote.questions[index].position+1}"){ready(index)};ins.waitForIdleSync()
+            }
             fun mode(id:Int){scenario.onActivity{assertTrue(it.findViewById<View>(id).performClick())};ins.waitForIdleSync()}
             fun checkShown(material:Boolean,answer:Boolean){scenario.onActivity{assertEquals(material,it.findViewById<View>(R.id.materialScroll).visibility==View.VISIBLE);assertEquals(answer,it.findViewById<View>(R.id.answerScroll).visibility==View.VISIBLE)}}
             select(summary);checkShown(true,true)
@@ -44,10 +59,12 @@ class NativeEssayLayoutInstrumentedTest {
             select(essay);scenario.onActivity{a->val width=a.findViewById<View>(R.id.layoutPanes).width/a.resources.displayMetrics.density;assertEquals(width>=600,a.findViewById<View>(R.id.materialScroll).visibility==View.VISIBLE)}
             mode(R.id.materialOnly);checkShown(true,false)
             select(summary);checkShown(false,true)
+            UiTestSync.await("原草稿与选区恢复至 2–4"){var matches=false;scenario.onActivity{a->val t=a.findViewById<EditText>(R.id.answer);matches=t.text.toString()=="独立申论布局测试"&&t.selectionStart==2&&t.selectionEnd==4};matches}
             scenario.onActivity{a->val t=a.findViewById<EditText>(R.id.answer);assertEquals("独立申论布局测试",t.text.toString());assertEquals(2,t.selectionStart);assertEquals(4,t.selectionEnd)}
-            scenario.recreate();active=false
-            UiTestSync.await("重建后合成答卷恢复"){scenario.onActivity{active=it.findViewById<View>(R.id.answer).isEnabled};active}
+            scenario.recreate()
+            UiTestSync.await("重建后合成答卷题号、内容与选中态恢复"){ready(summary)}
             checkShown(false,true)
+            UiTestSync.await("原草稿与选区恢复至 2–4"){var matches=false;scenario.onActivity{a->val t=a.findViewById<EditText>(R.id.answer);matches=t.text.toString()=="独立申论布局测试"&&t.selectionStart==2&&t.selectionEnd==4};matches}
             scenario.onActivity{a->val t=a.findViewById<EditText>(R.id.answer);assertEquals("独立申论布局测试",t.text.toString());assertEquals(2,t.selectionStart);assertEquals(4,t.selectionEnd)}
             mode(R.id.materialAndAnswer);checkShown(true,true);select(essay);checkShown(true,false)
             select(application);checkShown(true,true)

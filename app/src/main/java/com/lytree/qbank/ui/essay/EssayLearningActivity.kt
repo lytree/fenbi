@@ -212,6 +212,9 @@ class EssayLearningActivity:AppCompatActivity(){
     private fun openAttempt(id:String){
         val resume=gid==id&&selected.isNotBlank();if(!resume){selected="";layoutPositions.clear()};showingCatalog=false;gid=id;snapshot=null;online=false;rendered="";reviewed="";local.clear();persisted.clear();originalPending=emptyMap();originalTicketQuestion=null;originalLocalKnown=false
         b.catalog.visibility=View.GONE;b.attempt.visibility=View.VISIBLE
+        b.nav.removeAllViews();navKey="";b.questionLabel.text="";b.progress.text="";b.material.removeAllViews();b.stem.removeAllViews();renderedMaterial=null;b.formatHint.text="";b.formatHint.visibility=View.GONE
+        // The previous attempt's input must never be interactive while the new snapshot is still loading.
+        applying=true;b.answer.setText("");applying=false;updateControls()
         b.titleBar.setTitle("申论答题卡")
         lifecycleScope.launch{refreshSnapshot(true)}
     }
@@ -279,7 +282,11 @@ class EssayLearningActivity:AppCompatActivity(){
     }
     private fun updateControls(){
         val active=checkOwner();if(initialized&&!active){snapshot=null;local.clear();persisted.clear();b.catalog.removeAllViews();b.material.removeAllViews();b.stem.removeAllViews();b.formatHint.text="";b.formatHint.visibility=View.GONE;b.reviewContent.text="";b.summary.text="";applying=true;b.answer.setText("");applying=false;status("账号已切换；已隐藏原答卷",true)}
-        val s=snapshot;val can=active&&!busy&&s?.attempt?.canEdit()==true
+        val s=snapshot;val questionReady=s!=null&&selected.isNotBlank()&&rendered==selected&&currentQuestion()!=null&&b.nav.childCount==s.questions.size
+        val can=active&&!busy&&questionReady&&s?.attempt?.canEdit()==true
+        val layoutReady=active&&questionReady
+        b.materialOnly.isEnabled=layoutReady;b.materialAndAnswer.isEnabled=layoutReady;b.answerOnly.isEnabled=layoutReady
+        b.layoutDivider.isEnabled=layoutReady
         b.refresh.isEnabled=active&&!busy&&!polling
         if(showingCatalog){b.submit.visibility=View.GONE;return}
         val a=s?.attempt
@@ -311,7 +318,7 @@ class EssayLearningActivity:AppCompatActivity(){
         val showOriginals=EssayPrivatePagesActivity.enabled(this)&&active&&s!=null
         b.originals.visibility=if(showOriginals)View.VISIBLE else View.GONE
         b.originalStatus.visibility=if(showOriginals)View.VISIBLE else View.GONE
-        b.originals.isEnabled=active&&!busy&&s!=null
+        b.originals.isEnabled=active&&!busy&&questionReady
         if(showOriginals){val sum=a?.answers?.firstOrNull{it.gid==selected}
             b.originalStatus.text=(sum?.let{"中心原稿 "+it.validPages+"/"+it.expectedPages+" 页"+if(it.missing.isEmpty())"" else "；缺 "+it.missing.joinToString("、")}?:"中心原稿状态待核对")+
                 if(!originalLocalKnown)"；本机待发未核对" else if((originalPending[selected]?:0)>0||originalTicketQuestion==selected)"；本机未确认收件，进入原稿核对" else ""
