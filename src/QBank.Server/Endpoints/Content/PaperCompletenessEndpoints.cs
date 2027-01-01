@@ -18,12 +18,18 @@ public static class PaperCompletenessEndpoints
             var questions = await db.Questions.AsNoTracking()
                 .Where(q => q.PaperGid == paperGid && q.Disabled == 0)
                 .OrderBy(q => q.Position).ThenBy(q => q.Gid).ToListAsync();
+            var overrides = await db.QuestionBatchOverrides.AsNoTracking()
+                .Where(x => x.AccountId == account.Id && x.PaperGid == paperGid)
+                .ToDictionaryAsync(x => x.QuestionGid);
             var items = questions.Select(q =>
             {
                 var report = QuestionCompleteness.Evaluate(q);
+                overrides.TryGetValue(q.Gid, out var flags);
                 return new
                 {
                     questionGid = q.Gid,
+                    scoreManual = flags?.ScoreManual == 1,
+                    typeManual = flags?.TypeManual == 1,
                     position = q.Position,
                     type = report.Type,
                     report.ContentComplete,

@@ -14,7 +14,7 @@ import {
 import type { PropType, VNode } from 'vue'
 import {
   activeExamQuestions, autoNext, canShowAnswer, clozeStatusText, confirmQuestion, currentExamElapsedSec, exam,
-  expectedBlankCount, isAnswered as isTextAnswered, isAutoJudgedChoice, isClozeQuestion, judgeChoiceImmediately, markExamPosition,
+  expectedBlankCount, incompleteMessage, isComplete, isAnswered as isTextAnswered, isAutoJudgedChoice, isClozeQuestion, judgeChoiceImmediately, markExamPosition,
   matchItems, gapScratchFor, updateGapScratch, needsQuestionConfirmation, fillAnswerText, persistExamDraft, responseOf, responseSpec,
   setAutoNext,
 } from '../../features/exam/exam'
@@ -29,7 +29,7 @@ import {
 import {
   englishBlankPlaceholder, englishInputAttrs, englishJudgeHint, englishWritingPlaceholder, isEnglishQuestion,
 } from '../../shared/domain/englishInput'
-import { numberInputPlaceholder } from '../../shared/domain/numberInput'
+import { numberInputMode, numberInputPlaceholder } from '../../shared/domain/numberInput'
 import GridPaperTextarea from '../exam/GridPaperTextarea'
 import OrderAnswerControl from '../exam/OrderAnswerControl'
 import SevenGapAnswerControl from '../exam/SevenGapAnswerControl'
@@ -72,6 +72,7 @@ export default defineComponent({
     const pacePaused=ref(false)
     const paceSubmitting=ref(false)
     const isAnswered=(q:Question,r:ReturnType<typeof responseOf>)=>isTextAnswered(q,r)||privatePractice()&&privatePageCount(q)>0
+    const complete = (q: Question) => isComplete(q, responseOf(q)) || privatePractice() && privatePageCount(q) > 0
     const blocked=()=>loadingPace.value||paceBlocksAnswers()
     const deadlineReached=()=>exam.settings.timingEnabled&&exam.settings.durationMin>0&&(Date.now()-(exam.activeStartedAt||exam.startedAt))>=Math.max(0,(exam.settings.durationMin*60-exam.elapsedSec)*1000)
     const editsLocked=()=>blocked()||learningSubmit.frozen||paceSubmitting.value||deadlineReached()
@@ -194,20 +195,20 @@ export default defineComponent({
       .filter(({ q }) => dockModule.value === 'all'
         || (q.subject || q.knowledge || '未分类') === dockModule.value)
       .filter(({ q }) => {
-        if (dockFilter.value === 'answered') return isAnswered(q, responseOf(q))
-        if (dockFilter.value === 'unanswered') return !isAnswered(q, responseOf(q))
+        if (dockFilter.value === 'answered') return complete(q)
+        if (dockFilter.value === 'unanswered') return !complete(q)
         if (dockFilter.value === 'marked') return isMarked(q)
         if (dockFilter.value === 'pending') return pendingUids.value.has(q._uid)
         return true
       })
       .map(({ i }) => i))
 
-    const answeredCount = computed(() => questions().filter((q) => isAnswered(q, responseOf(q))).length)
+    const answeredCount = computed(() => questions().filter(complete).length)
     const nextBlank = computed(() => {
       const list = questions()
       for (let offset = 1; offset < list.length; offset++) {
         const target = (index.value + offset) % list.length
-        if (!isAnswered(list[target], responseOf(list[target]))) return target
+        if (!complete(list[target])) return target
       }
       return -1
     })
@@ -437,11 +438,11 @@ export default defineComponent({
       automatic=automatic||deadlineReached()
       if(privatePractice()&&!exam.submitted&&!learningSubmit.frozen){privatePageSession.busy=true;try{await refreshPrivatePageSession()}catch(e){learningSubmit.error=e instanceof Error?e.message:'原稿未核对';return}finally{privatePageSession.busy=false}}
       if (!exam.submitted && !learningSubmit.frozen && !automatic) {
-        const blank = questions().filter((q) => !isAnswered(q, responseOf(q))).length
-        if (blank > 0) {
+        const unfinished = questions().filter(q => !complete(q))
+        if (unfinished.length > 0) {
           const ok = await askConfirm(
-            `还有 ${blank} 题未作答`,
-            '未答题目会按未作答记录。交卷后不能再修改答案；主观题将进入待人工评分。',
+            incompleteMessage(unfinished),
+            '已填写的部分答案会保留，未答题目会按未作答记录。交卷后不能再修改答案；主观题将进入待人工评分。',
             '仍然交卷',
           )
           if (!ok) return
@@ -729,7 +730,7 @@ export default defineComponent({
                   {...englishInputAttrs(english)}
                   value={r.blanks[i] ?? ''}
                   disabled={locked}
-                  inputmode={numeric ? 'decimal' : undefined}
+                  inputmode={numeric ? numberInputMode(spec) : undefined}
                   enterkeyhint={count > 1 ? (i < count - 1 ? 'next' : 'done') : undefined}
                   aria-label={count > 1 ? `第 ${i + 1} 空答案` : '填空答案'}
                   placeholder={numeric
@@ -831,7 +832,7 @@ export default defineComponent({
         <section class="le-solution" aria-label="答案与解析">
           <div class={['le-result', result?.pendingReview || result?.pending ? 'is-pending' : result?.correct ? 'is-correct' : result?.partial ? 'is-partial' : !result || !isAnswered(q,r) ? 'is-neutral' : 'is-wrong']}>
             <b>{result?.pendingReview ? '待人工评分' : result?.pending ? '待补答案' : !result ? '参考答案' : !isAnswered(q,r) ? '未作答' : result.correct ? '回答正确' : result.partial ? '部分正确' : '回答错误'}</b>
-            {result ? <span>得分 {result.earned} / {result.full}</span> : null}
+            {result ? <span>得分 {Number(result.earned.toFixed(2))} / {Number(result.full.toFixed(2))}</span> : null}
           </div>
           {hasChoiceOptions(q.type)
             ? <><div class="le-revealed-options" innerHTML={optionListHtml(q, { keys, userKeys })}></div><div class="le-answer-grid learner-answer-line"><div class="is-right"><span>正确答案</span><strong>{answerText(q.type,q.answer)||'待补答案'}</strong></div><div class={['is-mine',result?.correct&&'is-correct',result?.partial&&'is-partial',result&&!result.correct&&!result.partial&&!result.pending&&!result.pendingReview&&isAnswered(q,r)&&'is-wrong']}><span>你的答案</span><strong>{answerText(q.type,r.text)||'未作答'}</strong></div></div></>
@@ -1055,7 +1056,8 @@ export default defineComponent({
                 ) : null}
                 <button class="le-sheet-button le-dock-open" onClick={() => openOverlay('dock')} aria-haspopup="dialog"
                   aria-label={`打开答题卡，当前第 ${i + 1} 题，已答 ${answeredCount.value} 题`}>
-                  <LearnerGlyph name="grid"/><span class="le-sheet-label learner-icon-label">答题卡</span><b>{i + 1}/{questions().length}</b><LearnerGlyph name="up"/>
+                  <LearnerGlyph name="grid"/><span class="le-sheet-label learner-icon-label">答题卡</span>
+                  <b>{isClozeQuestion(q) ? `第${i + 1}题` : `${i + 1}/${questions().length}`}</b><LearnerGlyph name="up"/>
                 </button>
               </div>
               <div class="le-legend" aria-label="答题卡图例">
@@ -1113,7 +1115,8 @@ export default defineComponent({
                 <div ref={dockGrid} class="le-sheet-grid" aria-live="polite">
                   {filteredIndices.value.map((actual) => {
                     const item = questions()[actual]
-                    const answered = isAnswered(item, responseOf(item))
+                    const answered = complete(item)
+                    const partial = !answered && isClozeQuestion(item) && isTextAnswered(item, responseOf(item))
                     const isPending = exam.results.some((r) => r.question._uid === item._uid && r.pendingReview)
                       || (item.type === 'subjective' && exam.confirmed[item._uid])
                     const isMark = isMarked(item)
@@ -1125,12 +1128,12 @@ export default defineComponent({
                         key={item._uid}
                         class={['le-cell', answered ? 'is-answered' : 'is-blank',
                           actual === i && 'is-current', isMark && 'is-marked', isPending && 'is-pending']}
-                        aria-label={`第 ${actual + 1} 题，${isPending ? '待评分' : answered ? '已作答' : '未作答'}${isMark ? '，已标记' : ''}${actual === i ? '，当前题' : ''}`}
+                        aria-label={`第 ${actual + 1} 题，${isPending ? '待评分' : partial ? '部分完成' : answered ? '已作答' : '未作答'}${isMark ? '，已标记' : ''}${actual === i ? '，当前题' : ''}`}
                         aria-current={actual === i ? 'step' : undefined}
                         onClick={() => go(actual)}
                       >
                         <span>{actual + 1}</span>
-                        {isMark ? <small>标</small> : isPending ? <small>待</small> : null}
+                        {isMark ? <small>标</small> : isPending ? <small>待</small> : partial ? <small>缺</small> : null}
                       </button></>
                     )
                   })}

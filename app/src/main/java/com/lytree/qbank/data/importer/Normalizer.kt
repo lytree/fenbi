@@ -364,8 +364,7 @@ object Normalizer {
         issues: MutableList<ImportIssue>
     ): String {
         val explicit = raw.get(Field.RESPONSE_SPEC)
-        val cloze = raw.get(Field.TYPE).trim().lowercase().replace(" ", "") in
-            setOf("cloze", "完形", "完形填空", "完形填空题")
+        val cloze = QuestionType.isCloze(raw.get(Field.TYPE))
         val hasSimple = listOf(
             Field.TASK_KIND, Field.BLANK_COUNT, Field.MIN_CHARS, Field.MAX_CHARS,
             Field.RECOMMENDED_CHARS, Field.NUMBER_UNIT, Field.TOLERANCE_ABS, Field.TOLERANCE_REL

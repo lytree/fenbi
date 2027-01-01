@@ -16,7 +16,7 @@ import {
 import {
   englishBlankPlaceholder, englishInputAttrs, englishJudgeHint, englishWritingPlaceholder, isEnglishQuestion,
 } from '../../shared/domain/englishInput'
-import { numberInputPlaceholder } from '../../shared/domain/numberInput'
+import { numberInputMode, numberInputPlaceholder } from '../../shared/domain/numberInput'
 import { isLongTextKind } from '../../shared/domain/spec'
 import GridPaperTextarea from './GridPaperTextarea'
 import OrderAnswerControl from './OrderAnswerControl'
@@ -217,7 +217,7 @@ export function useAnswerBlock(
             class="exam-input"
             type="text"
             {...englishInputAttrs(english)}
-            inputmode={numeric ? 'decimal' : undefined}
+            inputmode={numeric ? numberInputMode(spec) : undefined}
             value={r.blanks[0] ?? ''}
             disabled={locked(q)}
             placeholder={numeric ? numberInputPlaceholder(spec) : english ? englishBlankPlaceholder(numeric) : '输入答案'}
@@ -239,7 +239,7 @@ export function useAnswerBlock(
               class="exam-input"
               type="text"
               {...englishInputAttrs(english)}
-              inputmode={numeric ? 'decimal' : undefined}
+              inputmode={numeric ? numberInputMode(spec) : undefined}
               enterkeyhint={i < shown - 1 ? 'next' : 'done'}
               value={r.blanks[i] ?? ''}
               disabled={locked(q)}

@@ -153,7 +153,7 @@ export default defineComponent({
     const batchProtectionAvailable = ref(false)
     const batchPreview = ref<QuestionBatchResult | null>(null)
     const previewSignature = ref('')
-    watch([selectedGids, batchAction, batchScore, batchType, overrideManual], () => { batchPreview.value = null; previewSignature.value = '' })
+    watch([selectedGids, batchAction, batchScore, batchType, overrideManual, editingGid, savingGid], () => { batchPreview.value = null; previewSignature.value = '' })
     const draft = reactive<QuestionDraftChanges>({ answer: '', analysis: '', keywords: '', score: '0' })
     let loadSequence = 0
 
@@ -351,7 +351,7 @@ export default defineComponent({
     const applyBatch = async (previewOnly = false) => {
       const s = session.value
       const targets = selectedItems.value
-      if (!s || batchSaving.value || !targets.length || !batchProtectionAvailable.value) return
+      if (!s || batchSaving.value || editingGid.value || savingGid.value || !targets.length || !batchProtectionAvailable.value) return
       const questions = targets.map((item) => questionByGid.value.get(item.questionGid))
       if (questions.some((q) => !q)) {
         error.value = '部分题目详情未载入，请刷新完整度后重试'
@@ -407,7 +407,7 @@ export default defineComponent({
     const undoBatch = async (batch: QuestionBatchHistory) => {
       const s = session.value
       const gid = paperGid.value
-      if (!s || !gid || batchSaving.value || !batchProtectionAvailable.value || batch.undoneAt) return
+      if (!s || !gid || batchSaving.value || editingGid.value || savingGid.value || !batchProtectionAvailable.value || batch.undoneAt) return
       batchSaving.value = true
       try {
         const result = await serverUndoQuestionBatch(s, gid, batch.batchId)
@@ -422,7 +422,7 @@ export default defineComponent({
     const BatchControls = defineComponent({
       name: 'CompletenessBatchControls',
       setup: () => () => {
-        const disabled = batchSaving.value || !selectedItems.value.length || loading.value || !batchProtectionAvailable.value
+        const disabled = batchSaving.value || !!editingGid.value || !!savingGid.value || !selectedItems.value.length || loading.value || !batchProtectionAvailable.value
         const label = (title: string, field: ReturnType<typeof h>) => h('label', { class: 'spec-field' }, [h('span', title), field])
         return h('section', { class: 'completeness-batch', 'aria-label': '批量设置题目' }, [
           h('div', { class: 'srv-actions' }, [
@@ -456,10 +456,11 @@ export default defineComponent({
             '本次主动覆盖单题设置（默认保护；下一批自动恢复）',
           ]),
           !batchProtectionAvailable.value ? h('p', { class: 'mini-hint' }, '当前服务端未确认支持单题保护与撤销，批量操作已停用。') : null,
+          editingGid.value || savingGid.value ? h('p', { class: 'mini-hint' }, '请先保存或取消正在编辑的单题，再预览、修改或撤销批次。') : null,
           h('div', { class: 'srv-actions', 'aria-label': '批量校对历史' }, batchHistory.value.map(batch =>
             h('div', { key: batch.batchId, class: 'srv-actions' }, [
               h('span', { class: 'mini-hint' }, `${batch.action === 'set_score' ? '统一分值' : '统一题型'} ${batch.valueText} · ${new Date(batch.createdAt).toLocaleString()}`),
-              h('button', { type: 'button', 'data-action': 'undo-batch', disabled: !!batch.undoneAt || batchSaving.value,
+              h('button', { type: 'button', 'data-action': 'undo-batch', disabled: !!batch.undoneAt || batchSaving.value || !!editingGid.value || !!savingGid.value,
                 onClick: () => void undoBatch(batch) }, batch.undoneAt ? '已撤销' : '撤销本批（保留后来修改）'),
             ]))),
           h('p', { class: 'mini-hint' }, '每题使用当前 baseRev；任一题版本冲突或改型后缺少必要选项/答案时，整批不保存。'),
@@ -467,6 +468,7 @@ export default defineComponent({
       },
     })
     const startEdit = (item: CompletenessItem) => {
+      if (batchSaving.value) return
       if (editingGid.value === item.questionGid) {
         editingGid.value = ''
         saveIssues.value = []
@@ -687,13 +689,15 @@ export default defineComponent({
                         {item.analysisMissing ? <span class="import-tag warn">缺解析</span> : null}
                         {item.rubricMissing ? <span class="import-tag warn">缺评分要点</span> : null}
                         {!item.scoreValid ? <span class="import-tag warn">分值异常</span> : null}
+                        {item.scoreManual ? <span class="import-tag" title="批量改分默认保护">分值单独设置</span> : null}
+                        {item.typeManual ? <span class="import-tag" title="批量改题型默认保护">题型单独设置</span> : null}
                         <span style={{ marginLeft: 'auto', ...flex }}>
                           <button type="button" class="ghost sm" data-action={`locate-${item.questionGid}`}
                             onClick={() => locate(item)}>
                             {locatedGid.value === item.questionGid ? '已发送定位' : '定位题目'}
                           </button>
                           <button type="button" class="ghost sm" data-action={`edit-${item.questionGid}`}
-                            disabled={!!savingGid.value || !!conflictGid.value}
+                            disabled={batchSaving.value || !!savingGid.value || !!conflictGid.value}
                             onClick={() => startEdit(item)}>
                             {editing ? '收起' : '编辑答案 / 解析'}
                           </button>

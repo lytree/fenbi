@@ -26,11 +26,14 @@ export function numberRulesOf(specRaw: unknown): NumberUnitRules {
   }
 }
 
+/** 移动端小数键盘可能无法输入字母，必填单位时需要完整键盘。 */
+export function numberInputMode(specRaw: unknown): 'text' | 'decimal' {
+  return numberRulesOf(specRaw).unitRequired ? 'text' : 'decimal'
+}
+
 /** 按题目单位规则给数值输入框的占位提示，避免一律写「可带单位」。 */
 export function numberInputPlaceholder(specRaw: unknown): string {
   const { unit, unitRequired } = numberRulesOf(specRaw)
-  if (!unit) return '输入数值'
-  return unitRequired
-    ? '输入数值与单位（必填）'
-    : '输入数值（单位可省略）'
+  if (unitRequired) return '输入数值与单位（单位必填）'
+  return unit ? '输入数值（单位可省略）' : '输入数值'
 }

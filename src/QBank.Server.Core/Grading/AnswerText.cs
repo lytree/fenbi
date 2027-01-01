@@ -45,12 +45,8 @@ internal static partial class AnswerText
         foreach (var original in raw)
         {
             var ch = ignoreCase ? char.ToLowerInvariant(original) : original;
-            var code = (int)ch;
-            if (code is >= 0xFF01 and <= 0xFF5E)
-            {
-                sb.Append((char)(code - 0xFEE0));
-            }
-            else if (ch == '　' || char.IsWhiteSpace(ch))
+            if (ch is >= '\uFF01' and <= '\uFF5E') ch = (char)(ch - 0xFEE0);
+            if (ch == '　' || char.IsWhiteSpace(ch))
             {
                 continue;
             }

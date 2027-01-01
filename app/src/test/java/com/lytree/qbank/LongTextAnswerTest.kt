@@ -24,6 +24,25 @@ import org.junit.Test
 
 class LongTextAnswerTest {
     @Test
+    fun cloze_aliases_keep_blank_type_and_explicit_spec() {
+        for (name in listOf("完形", "完形填空", "完形填空题", "cloze")) {
+            val raw = RawQuestion(1)
+            raw.put(Field.TYPE, name)
+            raw.put(Field.STEM, "Passage")
+            raw.put(Field.ANSWER, "A||B||C")
+            val q = requireNotNull(Normalizer.toQuestion(raw, mutableListOf()))
+            assertEquals(QuestionType.FILL, q.type)
+            assertEquals("blanks", JSONObject(q.responseJson).getString("kind"))
+            assertTrue(JSONObject(q.responseJson).getBoolean("cloze"))
+            raw.put(Field.RESPONSE_SPEC, """{"version":1,"kind":"blanks","expectedCount":3,"future":"keep"}""")
+            val spec = JSONObject(requireNotNull(Normalizer.toQuestion(raw, mutableListOf())).responseJson)
+            assertTrue(spec.getBoolean("cloze"))
+            assertEquals(3, spec.getInt("expectedCount"))
+            assertEquals("keep", spec.getString("future"))
+        }
+    }
+
+    @Test
     fun imported_task_names_preserve_subjective_subtypes() {
         for (kind in TaskKind.entries.filterNot { it == TaskKind.GENERAL }) {
             val row = RawQuestion(1, mutableMapOf(Field.TYPE to kind.label, Field.STEM to "题干"))

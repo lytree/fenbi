@@ -2,7 +2,7 @@ import {webState} from '../../shared/api/web-state'
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   activeExamQuestions, autoNext, batchQuestions, canShowAnswer, closeExam, confirmBatch,
-  confirmQuestion, exam, isAnswered, isAutoJudgedChoice, isBatchConfirmed,
+  confirmQuestion, exam, incompleteMessage, isAnswered, isAutoJudgedChoice, isBatchConfirmed, isClozeQuestion, isComplete,
   judgeChoiceImmediately, markExamPosition,
   needsBatchConfirmation, needsQuestionConfirmation, persistExamDraft,
   resolveDraftConflict, responseOf, restoreExamDraft, retryWrongFromResults, scoreOf,
@@ -146,7 +146,7 @@ export default defineComponent({
       return Math.max(0, Math.round((now.value - started) / 1000))
     })
 
-    const marks = computed(() => visibleQuestions.value.map(q => isAnswered(q, responseOf(q)) ? 'done' : ''))
+    const marks = computed(() => visibleQuestions.value.map(q => isComplete(q, responseOf(q)) ? 'done' : ''))
     const answeredCount = computed(() => marks.value.filter(Boolean).length)
     const visibleCount = computed(() => visibleQuestions.value.length)
 
@@ -157,9 +157,9 @@ export default defineComponent({
     }
 
     const doSubmit = async () => {
-      const blank = visibleCount.value - answeredCount.value
-      if (blank > 0) {
-        const ok = await askConfirm('还有题目没作答', `还有 ${blank} 题没有作答，交卷后不能修改答案。确定交卷吗？`, '仍然交卷')
+      const unfinished = visibleQuestions.value.filter(q => !isComplete(q, responseOf(q)))
+      if (unfinished.length > 0) {
+        const ok = await (unfinished.some(isClozeQuestion) ? askConfirm(incompleteMessage(unfinished), '交卷后不能修改答案。确定交卷吗？', '仍然交卷') : askConfirm('还有题目没作答', `还有 ${unfinished.length} 题没有作答，交卷后不能修改答案。确定交卷吗？`, '仍然交卷'))
         if (!ok) return
       }
       await submitExam()
@@ -439,7 +439,7 @@ export default defineComponent({
                         <button class="primary" onClick={() => confirmBatch(q)}>
                           确认本组 {batchQuestions(q).length} 题
                         </button>
-                        <span class="mini-hint">每 5 题一组，整组确认后统一判分并显示解析。</span>
+                        <span class="mini-hint">每 5 题一组，确认后显示解析。完形填空交卷后判分。</span>
                       </div>
                     )
                     : null}

@@ -350,9 +350,9 @@ object Judge {
 
     fun normalizeText(s: String, ignoreCase: Boolean = true, ignorePunctuation: Boolean = true): String {
         val sb = StringBuilder()
-        for (ch in if (ignoreCase) s.lowercase() else s) {
+        for (original in if (ignoreCase) s.lowercase() else s) {
+            val ch = if (original.code in 0xFF01..0xFF5E) (original.code - 0xFEE0).toChar() else original
             when {
-                ch.code in 0xFF01..0xFF5E -> sb.append((ch.code - 0xFEE0).toChar())
                 ch == '　' -> Unit
                 ch.isWhitespace() -> Unit
                 ignorePunctuation && ch in "，。！？；：、,.!?;:()（）【】[]<>《》\"'“”‘’~-_—" -> Unit

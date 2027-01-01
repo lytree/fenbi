@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import LearningExam from '../components/learning/LearningExam'
-import { closeExam, exam, responseOf, setAutoNext, autoNext, startExam } from '../features/exam/exam'
+import { closeExam, exam, isComplete, responseOf, setAutoNext, autoNext, startExam } from '../features/exam/exam'
 import { blankQuestion, state } from '../store'
+import { closeModal, ui } from '../features/editor/paper-store'
 import { startLearningExam } from '../features/learning/learning-session'
 import type { Question } from '../types'
 import { probeQuestionMotion } from './question-motion-probe'
@@ -490,6 +491,45 @@ describe('LearningExam 常驻导航与答题卡', () => {
     expect(w.get('.le-dock-open').attributes('aria-label')).toContain('已答 1 题')
   })
 
+  it('必填单位时提示填写但不显示标准单位', async () => {
+    closeExam(false)
+    const fill = blankQuestion('fill')
+    fill.answer = '12 cm'
+    fill.responseSpec = { kind: 'number', number: { unit: 'cm', unitRequired: true } }
+    startExam([fill], '计算', { preset: 'paper_exam' })
+    const w = await mountExam()
+    const hint = w.get('.le-input').attributes('placeholder')
+    expect(w.get('.le-input').attributes('inputmode')).toBe('text')
+    expect(hint).toContain('单位必填')
+    expect(hint).not.toContain('cm')
+  })
+
+  it('即时练习完形仅全部填满算完成，漏空时提醒，交卷前始终可修改', async () => {
+    closeExam(false)
+    const fill = blankQuestion('fill')
+    fill.answer = 'A||B||C'
+    fill.responseSpec = { kind: 'blanks', expectedCount: 3, cloze: true }
+    startExam([fill], '完形', { preset: 'paper_practice', overrides: { feedback: 'immediate' } })
+    const w = await mountExam()
+    const inputs = w.findAll('.le-input')
+    await inputs[0].setValue('A')
+    expect(w.get('.le-dock-open').attributes('aria-label')).toContain('已答 0 题')
+    expect(w.text()).toContain('部分完成')
+    expect(w.find('.le-confirm').exists()).toBe(false)
+    await w.get('.le-submit').trigger('click')
+    expect(ui.modal?.title).toContain('完形填空还差 2 空')
+    closeModal(false)
+    await flushPromises()
+    expect(exam.submitted).toBe(false)
+    expect(responseOf(fill).blanks[0]).toBe('A')
+    await inputs[1].setValue('B')
+    await inputs[2].setValue('X')
+    expect(w.get('.le-dock-open').attributes('aria-label')).toContain('已答 1 题')
+    expect(w.find('.le-result').exists()).toBe(false)
+    await inputs[2].setValue('C')
+    expect(responseOf(fill).blanks).toEqual(['A', 'B', 'C'])
+  })
+
   it('多空填空清空所有输入后重新成为未答，保留空格索引', async () => {
     closeExam(false)
     const fill=blankQuestion('fill')
@@ -505,6 +545,17 @@ describe('LearningExam 常驻导航与答题卡', () => {
     expect(responseOf(fill).blanks).toEqual(['',''])
     expect(responseOf(fill).text).toBe('')
     expect(w.get('.le-dock-open').attributes('aria-label')).toContain('已答 0 题')
+  })
+
+  it('作者显式配置的选择型完形作答仍算完成', () => {
+    closeExam(false)
+    const q = question(12)
+    q.responseSpec = { kind: 'choice', cloze: true }
+    startExam([q], '选择型完形', { preset: 'paper_exam' })
+    const r = responseOf(q)
+    expect(isComplete(q, r)).toBe(false)
+    r.text = 'A'
+    expect(isComplete(q, r)).toBe(true)
   })
 
 })

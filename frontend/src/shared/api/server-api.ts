@@ -125,6 +125,8 @@ export interface CompletenessItem {
   analysisMissing: boolean
   rubricMissing: boolean
   scoreValid: boolean
+  scoreManual?: boolean
+  typeManual?: boolean
   issues: CompletenessIssue[]
 }
 

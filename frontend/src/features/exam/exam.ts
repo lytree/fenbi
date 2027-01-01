@@ -252,7 +252,7 @@ export function isAnswered(q: Question, resp: ExamResponse): boolean {
 
 /* ------------------------------------------------------------------ 完形填空 */
 
-/** 完形填空在库里仍是 `fill`，靠 `responseSpec.cloze:true` 保留题型标识。 */
+/** 显式完形可采用逐空填答或选择题，统一依赖 responseSpec.cloze 标识。 */
 export function isClozeQuestion(q: Question): boolean {
   return responseSpec(q).cloze === true
 }
@@ -260,22 +260,39 @@ export function isClozeQuestion(q: Question): boolean {
 export type ClozeProgress = 'unanswered' | 'partial' | 'complete'
 
 /** 完形进度：未答 / 部分完成 / 全部完成（按标准空数判定）。 */
+function clozeCounts(q: Question, resp: ExamResponse) {
+  const blanks = q.type === 'fill' ? fillResponseBlanks(resp) : [resp.text]
+  const total = q.type === 'fill' ? Math.max(1, expectedBlankCount(q)) : 1
+  const filled = blanks.slice(0, total).filter(x => x.trim()).length
+  return { total, filled }
+}
+
 export function clozeProgress(q: Question, resp: ExamResponse): ClozeProgress {
-  if(q.type!=='fill')return resp.text.trim()?'complete':'unanswered'
-  const blanks = fillResponseBlanks(resp)
-  const total = Math.max(1, expectedBlankCount(q))
-  const filled = blanks.slice(0, total).filter((x) => x.trim()).length
+  const { total, filled } = clozeCounts(q, resp)
   if (filled <= 0) return 'unanswered'
   return filled >= total ? 'complete' : 'partial'
 }
 
 /** 完形状态文案；所有空格填完也只在整卷交卷后判分与展示答案。 */
 export function clozeStatusText(q: Question, resp: ExamResponse): string {
-  const blanks = q.type==='fill'?fillResponseBlanks(resp):[resp.text]
-  const total = q.type==='fill'?Math.max(1, expectedBlankCount(q)):1
-  const filled = blanks.slice(0, total).filter((x) => x.trim()).length
+  const { total, filled } = clozeCounts(q, resp)
   const label = filled <= 0 ? '未答' : filled >= total ? '全部完成' : '部分完成'
   return `完形填空：${label}（${filled}/${total} 空）· 整卷交卷后统一判分`
+}
+
+// 答题卡按完成度计数。草稿保存及部分得分仍按是否有作答判断。
+export function isComplete(q: Question, resp: ExamResponse): boolean {
+  return isClozeQuestion(q) ? clozeProgress(q, resp) === 'complete' : isAnswered(q, resp)
+}
+
+export function incompleteMessage(items: Question[]): string {
+  let missing = 0
+  for (const q of items) {
+    if (!isClozeQuestion(q)) continue
+    const { total, filled } = clozeCounts(q, responseOf(q))
+    missing += total - filled
+  }
+  return missing ? `还有 ${items.length} 题未完成，完形填空还差 ${missing} 空` : `还有 ${items.length} 题未作答`
 }
 
 /* ------------------------------------------------------------------ 启动 / 结束 */
@@ -548,6 +565,7 @@ export function isBatchLast(q: Question): boolean {
 }
 
 export function isBatchConfirmed(q: Question): boolean {
+  if (isClozeQuestion(q)) return false
   const group = batchQuestions(q)
   return group.length > 0 && group.every((item) => !!exam.confirmed[item._uid])
 }
@@ -940,10 +958,8 @@ const normalizeJudgeKey = (key: string): string => {
 function normalizeText(raw: string, ignoreCase = true, ignorePunctuation = true): string {
   let out = ''
   const s = ignoreCase ? raw.toLowerCase() : raw
-  for (const ch of s) {
-    const code = ch.codePointAt(0) ?? 0
-    if (code >= 0xff01 && code <= 0xff5e) out += String.fromCharCode(code - 0xfee0)
-    else if (ch === '\u3000' || /\s/.test(ch)) continue
+  for (const ch of normalizeWidth(s)) {
+    if (/\s/.test(ch)) continue
     else if (ignorePunctuation && '，。！？；：、,.!?;:()（）【】[]<>《》"\'“”‘’~-_—'.includes(ch)) continue
     else out += ch
   }
@@ -961,9 +977,13 @@ function matchesText(actual: string, accepted: string, spec: Record<string, unkn
 
 interface ParsedNumber { value: number; unit: string }
 
+function normalizeWidth(raw: string): string {
+  return raw.replace(/[\u3000]/g, ' ').replace(/[\uff01-\uff5e]/g, (ch) =>
+    String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+}
+
 function parseNumber(raw: string): ParsedNumber | null {
-  const normalized = raw.replace(/[\u3000]/g, ' ').replace(/[\uff01-\uff5e]/g, (ch) =>
-    String.fromCharCode(ch.charCodeAt(0) - 0xfee0)).trim()
+  const normalized = normalizeWidth(raw).trim()
   if (!normalized) return null
   if (/nan|infinity|∞/i.test(normalized)) return null
   const fraction = /^([+-]?\d+(?:\.\d+)?)\s*\/\s*([+-]?\d+(?:\.\d+)?)$/.exec(normalized)
@@ -997,15 +1017,17 @@ function numberMatches(actual: ParsedNumber, expected: ParsedNumber, spec: Recor
 }
 
 function unitMatches(actual: string, spec: Record<string, unknown>): boolean {
-  const normalizeUnit = (raw: string) => raw.replace(/[\u3000]/g, ' ').trim().toLowerCase().replace(/\s+/g, '')
+  const normalizeUnit = (raw: string) => normalizeWidth(raw).trim().toLowerCase().replace(/\s+/g, '')
   const expected = normalizeUnit(String(spec.unit ?? ''))
   if (!expected) return !actual.trim() || spec.unitRequired !== true
   const mine = normalizeUnit(actual)
   // 可选单位允许省略；必填单位缺单位即不匹配；错误单位两种模式都拒绝。
   if (!mine) return spec.unitRequired !== true
   const aliases = specObject(spec.unitAliases) ?? {}
-  const alias = Object.entries(aliases).find(([key]) => normalizeUnit(key) === mine)?.[1]
-  const mapped = normalizeUnit(String(alias ?? actual))
+  let mapped = mine
+  for (const [alias, target] of Object.entries(aliases)) {
+    if (typeof target === 'string' && normalizeUnit(alias) === mine) mapped = normalizeUnit(target)
+  }
   return mapped === expected
 }
 

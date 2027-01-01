@@ -249,6 +249,41 @@ public sealed class QuestionBatchTests : IAsyncLifetime
         Assert.True(history.GetProperty("batches")[0].GetProperty("undoneAt").GetInt64() > 0);
     }
     [Fact]
+    public async Task Editing_type_protects_only_type_and_keeps_explicit_writing_rules_after_reload()
+    {
+        _client.DefaultRequestHeaders.Authorization = new("Bearer", _token);
+        var edit = await _client.PutAsJsonAsync("/v1/questions/q1", new
+        {
+            baseRev = 2,
+            payload = new
+            {
+                type = "subjective", stem = "材料作文", score = 5, answer = "参考", keywords = "要点",
+                responseSpec = new { version = 1, kind = "longText", countUnit = "chars", hardMax = false, gridPaper = true, gridCols = 20 },
+            },
+        });
+        Assert.True(edit.IsSuccessStatusCode, await edit.Content.ReadAsStringAsync());
+        var detail = await _client.GetFromJsonAsync<JsonElement>("/v1/papers/p1/completeness");
+        var item = detail.GetProperty("items")[0];
+        Assert.True(item.GetProperty("typeManual").GetBoolean());
+        Assert.False(item.GetProperty("scoreManual").GetBoolean());
+        var questions = new[] { new { gid = "q1", baseRev = 3 } };
+        var keep = await _client.SendAsync(Request(new { action = "set_type", type = "fill", questions }));
+        Assert.True(keep.IsSuccessStatusCode, await keep.Content.ReadAsStringAsync());
+        Assert.Equal("q1", (await keep.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("skipped")[0].GetString());
+        var score = await _client.SendAsync(Request(new { action = "set_score", score = 10, questions }));
+        Assert.True(score.IsSuccessStatusCode, await score.Content.ReadAsStringAsync());
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        var saved = await db.Questions.AsNoTracking().SingleAsync(q => q.Gid == "q1");
+        Assert.Equal(10, saved.Score);
+        Assert.Equal("subjective", saved.Type);
+        using var json = JsonDocument.Parse(saved.ResponseJson);
+        Assert.Equal("chars", json.RootElement.GetProperty("countUnit").GetString());
+        Assert.False(json.RootElement.GetProperty("hardMax").GetBoolean());
+        Assert.True(json.RootElement.GetProperty("gridPaper").GetBoolean());
+    }
+
+    [Fact]
     public void Server_csv_cloze_marker_survives_candidate_and_submission_payload()
     {
         var bytes = System.Text.Encoding.UTF8.GetBytes("题型,题干,答案\n完形填空,三空,one||two||three\n");

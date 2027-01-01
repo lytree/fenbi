@@ -127,8 +127,10 @@ class FillAnswerCardTest {
         val fields = edits(binding)
         assertEquals(2, fields.size)
         assertEquals("", fields[1].text.toString())
-        fields[1].setText("m")
+        assertEquals("单位（必填）", fields[1].hint.toString())
         fields[0].setText("10.5")
+        assertEquals("10.5", answers[9])
+        fields[1].setText("m")
         assertEquals("10.5 m", answers[9])
 
         fields[0].setText("1..2")

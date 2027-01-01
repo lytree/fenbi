@@ -3,6 +3,90 @@
   "description": "判分向量显式携带策略；不把 Android 与 Web 历史默认多选策略混为一谈。",
   "cases": [
     {
+      "id": "ignore_case_keep_quote",
+      "question": {"type": "fill", "answer": "it's", "score": 5, "responseJson": {"version": 1, "expectedCount": 1, "kind": "blanks", "caseSensitive": false, "ignorePunctuation": false}},
+      "response": {"text": "its", "kind": "blanks", "payload": ["its"], "summary": "its"},
+      "policy": {"fillPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "wrong", "correct": false, "partial": false, "pending": false, "pendingReview": false, "earned": 0}
+    },
+    {
+      "id": "ignore_case_keep_quote_upper",
+      "question": {"type": "fill", "answer": "it's", "score": 5, "responseJson": {"version": 1, "expectedCount": 1, "kind": "blanks", "caseSensitive": false, "ignorePunctuation": false}},
+      "response": {"text": "It's", "kind": "blanks", "payload": ["It's"], "summary": "It's"},
+      "policy": {"fillPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "correct", "correct": true, "partial": false, "pending": false, "pendingReview": false, "earned": 5}
+    },
+    {
+      "id": "ignore_fullwidth",
+      "question": {"type": "fill", "answer": "it's", "score": 5, "responseJson": {"version": 1, "expectedCount": 1, "kind": "blanks", "caseSensitive": false, "ignorePunctuation": true}},
+      "response": {"text": "I，ts！", "kind": "blanks", "payload": ["I，ts！"], "summary": "I，ts！"},
+      "policy": {"fillPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "correct", "correct": true, "partial": false, "pending": false, "pendingReview": false, "earned": 5}
+    },
+    {
+      "id": "respect_case_drop_punct",
+      "question": {"type": "fill", "answer": "it's", "score": 5, "responseJson": {"version": 1, "expectedCount": 1, "kind": "blanks", "caseSensitive": true, "ignorePunctuation": true}},
+      "response": {"text": "Its", "kind": "blanks", "payload": ["Its"], "summary": "Its"},
+      "policy": {"fillPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "wrong", "correct": false, "partial": false, "pending": false, "pendingReview": false, "earned": 0}
+    },
+    {
+      "id": "respect_both",
+      "question": {"type": "fill", "answer": "it's", "score": 5, "responseJson": {"version": 1, "expectedCount": 1, "kind": "blanks", "caseSensitive": true, "ignorePunctuation": false}},
+      "response": {"text": "It's", "kind": "blanks", "payload": ["It's"], "summary": "It's"},
+      "policy": {"fillPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "wrong", "correct": false, "partial": false, "pending": false, "pendingReview": false, "earned": 0}
+    },
+    {
+      "id": "fullwidth_drop_only",
+      "question": {"type": "fill", "answer": "it's", "score": 5, "responseJson": {"version": 1, "expectedCount": 1, "kind": "blanks", "caseSensitive": true, "ignorePunctuation": true}},
+      "response": {"text": "i，ts！", "kind": "blanks", "payload": ["i，ts！"], "summary": "i，ts！"},
+      "policy": {"fillPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "correct", "correct": true, "partial": false, "pending": false, "pendingReview": false, "earned": 5}
+    },
+    {
+      "id": "optional_omitted",
+      "question": {"type": "fill", "answer": "12 cm", "score": 5, "responseJson": {"version": 1, "expectedCount": 1, "kind": "number", "number": {"unit": "cm", "unitRequired": false, "unitAliases": {"CMX": "cm"}}}},
+      "response": {"text": "12", "kind": "number", "payload": "12"},
+      "policy": {"fillPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "correct", "correct": true, "partial": false, "pending": false, "pendingReview": false, "earned": 5}
+    },
+    {
+      "id": "optional_wrong",
+      "question": {"type": "fill", "answer": "12 cm", "score": 5, "responseJson": {"version": 1, "expectedCount": 1, "kind": "number", "number": {"unit": "cm", "unitRequired": false, "unitAliases": {"CMX": "cm"}}}},
+      "response": {"text": "12 kg", "kind": "number", "payload": "12 kg"},
+      "policy": {"fillPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "wrong", "correct": false, "partial": false, "pending": false, "pendingReview": false, "earned": 0}
+    },
+    {
+      "id": "required_omitted",
+      "question": {"type": "fill", "answer": "12 cm", "score": 5, "responseJson": {"version": 1, "expectedCount": 1, "kind": "number", "number": {"unit": "cm", "unitRequired": true, "unitAliases": {"CMX": "cm"}}}},
+      "response": {"text": "12", "kind": "number", "payload": "12"},
+      "policy": {"fillPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "wrong", "correct": false, "partial": false, "pending": false, "pendingReview": false, "earned": 0}
+    },
+    {
+      "id": "required_wrong",
+      "question": {"type": "fill", "answer": "12 cm", "score": 5, "responseJson": {"version": 1, "expectedCount": 1, "kind": "number", "number": {"unit": "cm", "unitRequired": true, "unitAliases": {"CMX": "cm"}}}},
+      "response": {"text": "12 kg", "kind": "number", "payload": "12 kg"},
+      "policy": {"fillPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "wrong", "correct": false, "partial": false, "pending": false, "pendingReview": false, "earned": 0}
+    },
+    {
+      "id": "unit_alias_case",
+      "question": {"type": "fill", "answer": "12 cm", "score": 5, "responseJson": {"version": 1, "expectedCount": 1, "kind": "number", "number": {"unit": "cm", "unitRequired": true, "unitAliases": {"CMX": "cm"}}}},
+      "response": {"text": "12 cmx", "kind": "number", "payload": "12 cmx"},
+      "policy": {"fillPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "correct", "correct": true, "partial": false, "pending": false, "pendingReview": false, "earned": 5}
+    },
+    {
+      "id": "required_present",
+      "question": {"type": "fill", "answer": "12 cm", "score": 5, "responseJson": {"version": 1, "expectedCount": 1, "kind": "number", "number": {"unit": "cm", "unitRequired": true, "unitAliases": {"CMX": "cm"}}}},
+      "response": {"text": "12 cm", "kind": "number", "payload": "12 cm"},
+      "policy": {"fillPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "correct", "correct": true, "partial": false, "pending": false, "pendingReview": false, "earned": 5}
+    },
+    {
       "id": "single_correct",
       "question": {"type": "single", "answer": "B", "score": 10},
       "response": {"text": "B", "kind": "single", "payload": "B"},
