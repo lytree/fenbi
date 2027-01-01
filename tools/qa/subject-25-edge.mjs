@@ -8,13 +8,14 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','..')
 const fixture=JSON.parse(fs.readFileSync(path.join(root,'tools/qa/fenbi-subject-samples.json'),'utf8')).samples
 const qa=path.resolve(process.argv[2]||''),url=new URL(process.argv[3]||'http://invalid')
 assert(path.dirname(qa).toLowerCase()===path.resolve(tmpdir()).toLowerCase()&&path.basename(qa).startsWith('FenbiSubject25QA-'))
-assert(url.hostname==='127.0.0.1'&&url.protocol==='http:'&&Number(url.port)>=10000&&url.port!=='8787')
+const tag=process.argv[4]||'edge'; assert(url.hostname==='127.0.0.1'&&url.protocol==='http:'&&url.port!=='8787'&&(tag==='edge'?Number(url.port)>=10000:/^879[0-9]$/.test(url.port)))
 const base=url.origin,pub=JSON.parse(fs.readFileSync(path.join(qa,'publication.json'),'utf8'))
 assert.equal(pub.accountId,'qa-subject-owner')
-const tag=process.argv[4]||'edge', out=path.join(qa,tag+'-common')
+const out=path.join(qa,tag+'-common')
 assert(/^(edge|wails)$/.test(tag));assert(!fs.existsSync(out),'fresh run output only')
 fs.mkdirSync(out)
 const authResp=await fetch(base+'/v1/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({identifier:'qa-subject',password:'subject-only-QA-2027!'})});assert(authResp.ok);const auth=await authResp.json();assert.equal(auth.accountId,'qa-subject-owner')
+for(const pr of pub.reports){const response=await fetch(base+'/v1/client/papers/'+pr.paperGid,{headers:{Authorization:'Bearer '+auth.accessToken}});assert(response.ok);const current=await response.json();assert.equal(current.contentHash,pr.contentHash,'same published paper '+pr.profile);assert.equal(current.questions.length,pr.verified.length)}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 async function wait(get,label,ms=45000){let end=Date.now()+ms,last;while(Date.now()<end){try{const v=await get();if(v)return v}catch(e){last=e}await sleep(200)}throw Error(label+(last?' '+last.message:''))}
 const prof=path.join(out,'edge-profile')
