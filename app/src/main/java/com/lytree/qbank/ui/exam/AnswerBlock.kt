@@ -59,8 +59,7 @@ object AnswerBlock {
         snapshotCompatible: Boolean = true,
         fontScale: Float = 1f,
     ) {
-        val judged = Judge.judge(q, userAnswer, policy)
-        val r = savedResult ?: judged
+        val r = savedResult ?: Judge.judge(q, userAnswer, policy)
         AnswerSummary.bind(b.summary, q, userAnswer, r, night, displayCorrectAnswer, displayUserAnswer, fontScale)
         val ctx = b.root.context
         val density = ctx.resources.displayMetrics.density
@@ -71,6 +70,11 @@ object AnswerBlock {
             setColor(android.graphics.Color.TRANSPARENT)
         }
         bindStats(b, stats, night)
+        val numeric = NumericRuleReview.describe(q, savedResult?.verifiedFrozenNumericSpec == true)
+        b.tvNumericReview.text = numeric.orEmpty()
+        b.tvNumericReview.visibility = if (numeric == null) View.GONE else View.VISIBLE
+        b.tvNumericReview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * fontScale)
+        b.tvNumericReview.setTextColor(ctx.getColor(if (night) R.color.fb_night_text_meta else R.color.fb_text_hint))
         val analysis = buildString {
             append(analysisText(b.root.resources, q, r))
             WritingWordReview.describe(q,userAnswer,snapshotCompatible&&savedResult!=null)?.let{if(isNotEmpty())append("\n\n");append(it)}

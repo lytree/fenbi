@@ -1,4 +1,5 @@
 import {frozenWritingWordReview} from '../../shared/domain/longText'
+import {frozenNumericReview} from '../../shared/domain/numeric-review'
 import {readableTranslation} from '../../shared/domain/translation-sentences'
 import { LearnerGlyph, LearnerIconLabel } from './LearnerIcon'
 import PrivateRecordTransferPanel from '../grading/PrivateRecordTransferPanel'
@@ -415,6 +416,7 @@ export default defineComponent({
       const userKeys = normKeys(a.type, a.userAnswer)
       const choice = hasChoiceOptions(a.type)
       const wordReview=a.hasSnapshot?frozenWritingWordReview(a,a.userAnswer):null
+      const numericReview=record.value&&record.value.submittedAt>0&&['done','submitted'].includes(record.value.status)?frozenNumericReview(a.type,a.responseJson,a.hasSnapshot):null
       return (
         <section class="lr-comparison" aria-label="答案对比" onClick={openImage}>
           <h3 class="lr-comparison-title">答案对比与评分</h3>
@@ -427,6 +429,7 @@ export default defineComponent({
               </div>
             )}
           {wordReview&&<div class="le-writing-hint lr-word-review" aria-label="冻结写作词数">{wordReview}</div>}
+          {numericReview&&<div class="le-writing-hint lr-word-review" aria-label="冻结数值判分配置">{numericReview}</div>}
           <div class="lr-score-line">
             {!choice && <span>得分 <b>{roundScore(a.earned)}</b> / {roundScore(a.full)}</span>}
             <span>{isHumanRevised(a) ? '人工已确认' : a.pendingReview ? '尚未最终评分' : a.reviewStatus === 'confirmed' ? '记录已确认' : '系统/记录结果'}</span>

@@ -81,6 +81,27 @@ describe('LearningReport 连续复盘导航', () => {
       expect(button.get('svg').attributes('aria-hidden')).toBe('true')
     }
   })
+  it('只显示冻结数值配置，不重判原成绩或用当前题库配置冒充旧卷', async () => {
+    const explicit = {kind:'number',number:{toleranceAbs:0.1,toleranceMode:'abs',unit:'cm',unitRequired:true}}
+    const current = {kind:'number',number:{toleranceAbs:0.9,unit:'kg',unitRequired:false}}
+    const w = await mountReport([
+      {...answer(0,false),type:'fill',answer:'12 cm',userAnswer:'11.98 cm',earned:0,full:2,responseJson:explicit},
+      {...answer(1,false),type:'fill',answer:'12 kg',userAnswer:'12',responseJson:current,hasSnapshot:false},
+      {...answer(2,false),type:'fill',answer:'12',userAnswer:'12',responseJson:{kind:'number'}}
+    ])
+    const values=w.findAll('[aria-label="冻结数值判分配置"]')
+    expect(values).toHaveLength(1);expect(values[0].text()).toContain('绝对容差 0.1');expect(values[0].text()).toContain('单位必填')
+    expect(w.text()).not.toContain('绝对容差 0.9')
+    expect(record.answers[0].earned).toBe(0);expect(record.answers[0].userAnswer).toBe('11.98 cm')
+  })
+  it('进行中记录即使带数值规格也不显示冻结判分配置', async () => {
+    const previous={status:record.status,submittedAt:record.submittedAt}
+    record.status='ongoing';record.submittedAt=0
+    try {
+      const w=await mountReport([{...answer(0,false),type:'fill',responseJson:{kind:'number',unit:'cm',unitRequired:true}}])
+      expect(w.find('[aria-label="冻结数值判分配置"]').exists()).toBe(false)
+    } finally {record.status=previous.status;record.submittedAt=previous.submittedAt}
+  })
   it('中心自动判分 rev2 不冒充人工修订，真实人工评分仍显示', async () => {
     const w = await mountReport([
       { ...answer(0, true), rev: 2, reviewStatus: 'confirmed', gradingSource: 'server_auto' },

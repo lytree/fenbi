@@ -5916,6 +5916,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                         answerRev = c.getInt(c.getColumnIndexOrThrow("answer_rev")),
                         serverRev = c.getInt(c.getColumnIndexOrThrow("server_rev")),
                         position = c.getInt(c.getColumnIndexOrThrow("position")),
+                        // A remote session_items trigger can populate from current bank content without
+                        // per-item proof. Only locally completed, genuinely frozen rows qualify here.
+                        verifiedFrozenNumericSpec = q.type == QuestionType.FILL && base.status == STATUS_DONE &&
+                            base.submittedAt > 0L && base.serverRev == 0 && base.hasQuestionSnapshot &&
+                            base.contentFingerprint.isNotBlank() && frozen.containsKey(q.id),
                     )
                 )
             }
