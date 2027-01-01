@@ -2,9 +2,10 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import {flushPromises,mount} from '@vue/test-utils'
 import * as server from '../shared/api/server-api'
 import EssayAttemptPreview from '../components/editor/EssayAttemptPreview'
+import {essaySafeRich} from '../components/editor/essayLayout'
 const initial=()=>({
  attempt:{recordGid:'r',revision:1,mode:'simulation',state:'active',deadlineAt:130000,serverNow:10000,canReceive:true,submitted:false},
- questions:[{questionGid:'q1',position:0,stem:'Public stem',material:'Public material',kind:'summary',minWords:0,maxWords:300,fullCentipoints:2000}],
+ questions:[{questionGid:'q1',position:0,stem:'Public stem',material:'Public material',kind:'summary',minWords:0,maxWords:300,fullCentipoints:2000,formatHint:""}],
  drafts:[] as {questionGid:string;text:string;revision:number;receivedAt:number}[],
 })
 beforeEach(()=>{vi.spyOn(server,'loadServerSession').mockReturnValue({baseUrl:'https://example.test',identifier:'qa',accountId:'qa',token:'synthetic',expiresAt:0})})
@@ -87,4 +88,31 @@ it('server deadline still rejects a strict save when a poll is outstanding, pres
   expect(call.mock.calls.filter(c=>c[2]?.method==='PUT')).toHaveLength(1)
   expect(w.text()).toContain('已交卷');expect(w.text()).toContain('unreceived local');expect(w.get('textarea').attributes('disabled')).toBeDefined()
  }finally{w.unmount();vi.useRealTimers()}
+})
+
+it('remembers per-question phone layout/cursor/material and keeps public application format through freeze',async()=>{
+ const width=window.innerWidth;Object.defineProperty(window,'innerWidth',{configurable:true,value:390})
+ const remote=initial();remote.questions.push({...remote.questions[0],questionGid:'q2',position:1,kind:'essay',stem:'Write essay'}, {...remote.questions[0],questionGid:'q3',position:2,kind:'application',formatHint:'通知标题、正文、落款、日期'})
+ const request=vi.spyOn(server,'request').mockImplementation(async()=>structuredClone(remote))
+ const w=mount(EssayAttemptPreview,{props:{recordGid:'r'}})
+ try{
+  await flushPromises();const click=async(name:string)=>{await w.findAll('button').find(b=>b.text()===name)!.trigger('click');await flushPromises()}
+  expect(w.get('.essay-attempt-grid').classes()).toContain('essay-layout-split')
+  const t=w.get('textarea');await t.setValue('Abcdef');t.element.setSelectionRange(2,4)
+  w.get('.essay-layout-material').element.scrollTop=80
+  await click('专注作答');expect(w.get('.essay-layout-material').attributes('hidden')).toBeDefined()
+  await click('2');expect(w.get('.essay-attempt-grid').classes()).toContain('essay-layout-answer')
+  await click('只看材料');expect(w.get('.essay-layout-answer').attributes('hidden')).toBeDefined()
+  await click('1');expect(w.get('.essay-attempt-grid').classes()).toContain('essay-layout-answer');expect(w.get('textarea').element.value).toBe('Abcdef');expect(w.get('textarea').element.selectionStart).toBe(2)
+  await click('材料与作答');expect(w.get('.essay-layout-material').element.scrollTop).toBe(80)
+  await click('2');expect(w.get('.essay-attempt-grid').classes()).toContain('essay-layout-material')
+  await click('3');expect(w.text()).toContain('通知标题、正文、落款、日期');expect(w.get('.essay-attempt-grid').classes()).toContain('essay-layout-split')
+  expect(request.mock.calls.filter(c=>c[2]?.method==='PUT'||c[2]?.method==='POST')).toHaveLength(0)
+ }finally{w.unmount();Object.defineProperty(window,'innerWidth',{configurable:true,value:width})}
+})
+it('admits only current service media and local/data images in frozen essay rich content',()=>{
+ const html=essaySafeRich('<img src="https://other.example/track.png"><img src="https://example.test/v1/files/qa.png"><img src="data:image/png;base64,AA==">','https://example.test')
+ const t=document.createElement('template');t.innerHTML=html
+ expect(t.content.querySelectorAll('img')).toHaveLength(2);expect(t.textContent).not.toContain('other.example')
+ expect(html).toContain('图片未在当前服务授权范围');expect(t.content.querySelector('img')?.getAttribute('aria-label')).toBe('放大图片')
 })

@@ -4,7 +4,7 @@ import './essay-configuration.scss'
 
 type Material = { gid: string; revision: number; title: string; paragraphIds: string[]; paragraphs?: { id: string; text: string }[] }
 type Point = { id: string; text: string; maxCentipoints: number }
-type ConfigQuestion = { gid: string; revision: number; kind: string; materialGids: string[]; minWords: number; maxWords: number; fullCentipoints: number; rubric?: Point[]; referenceAnswers?: string[] }
+type ConfigQuestion = { gid: string; revision: number; kind: string; materialGids: string[]; minWords: number; maxWords: number; fullCentipoints: number; rubric?: Point[]; referenceAnswers?: string[]; formatHint?: string }
 type Config = { gid: string; revision: number; durationMinutes: number; materials: Material[]; questions: ConfigQuestion[] }
 type Question = { gid: string; rev: number; position: number; type: string; score: number; stem: string }
 type Issue = { questionGid?: string; position?: number; field: string; code: string }
@@ -155,6 +155,7 @@ export default defineComponent({
                 <p><b>第 {a.position + 1} 题 · {a.score} 分</b> {a.stem}</p>
                 {!q ? <p class="spec-error">未配置，请先核对并绑定当前题面。</p> : <>
                   <label class="spec-field"><span>申论题型</span><select class="field" value={q.kind} onChange={e => { q.kind = value(e); change() }}>{kinds.map(([key, label]) => <option value={key}>{label}</option>)}</select></label>
+                  {(q.kind==='application'||q.formatHint!==undefined)?<label class="spec-field"><span>公开格式要求（选填，不包含答案）</span><textarea class="field" aria-label="公开格式要求" maxlength={500} rows={3} value={q.formatHint??''} placeholder="例如：通知标题、正文、落款、日期（由出题人确定）" onInput={e=>{const v=value(e);if(v.trim())q.formatHint=v;else delete q.formatHint;change()}}/></label>:null}
                   <div class="spec-grid-row">
                     <label class="spec-field"><span>最少字数</span><input class="field" type="number" min="0" value={q.minWords < 0 ? '' : q.minWords} onInput={e => { q.minWords = numberValue(e, -1); change() }} /></label>
                     <label class="spec-field"><span>最多字数</span><input class="field" type="number" min="1" value={q.maxWords || ''} onInput={e => { q.maxWords = numberValue(e); change() }} /></label>

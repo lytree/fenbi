@@ -26,6 +26,10 @@ test('manual essay config P0 schema + link closure',()=>{
   const paragraphs=structuredClone(p);paragraphs.materials[0].paragraphs=paragraphs.materials[0].paragraphIds.map(id=>({id,text:"Material body"}));
   assert.equal(schema(paragraphs),true,JSON.stringify(schema.errors));assert.deepEqual(validateConfiguration(paragraphs),[]);
   paragraphs.materials[0].paragraphs[0].id="wrong";assert.deepEqual(validateConfiguration(paragraphs),[{questionGid:null,field:"materials"}]);
+  const application=structuredClone(p);application.questions[0].kind='application';application.questions[0].formatHint='通知标题、正文、落款、日期';
+  assert.equal(schema(application),true,JSON.stringify(schema.errors));assert.deepEqual(validateConfiguration(application),[]);
+  application.questions[0].formatHint=' '.repeat(4);assert.deepEqual(validateConfiguration(application),[{questionGid:'q1',field:'formatHint'}]);
+  application.questions[0].formatHint='字'.repeat(501);assert.equal(schema(application),false);
   const missing=structuredClone(p);delete missing.questions[0].kind
   assert.equal(schema(missing),false)
 })
