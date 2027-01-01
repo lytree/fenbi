@@ -33,6 +33,7 @@ import { numberInputMode, numberInputPlaceholder } from '../../shared/domain/num
 import GridPaperTextarea from '../exam/GridPaperTextarea'
 import OrderAnswerControl from '../exam/OrderAnswerControl'
 import SevenGapAnswerControl from '../exam/SevenGapAnswerControl'
+import {assignOrdinaryPair,clearOrdinaryPair,matchedLabel,occupiedBy,ordinaryMatchCompatible} from '../../shared/domain/ordinary-match'
 import { sevenGapProjection } from '../../features/exam/seven-gaps'
 import { renderInline, renderMaterial, renderStem } from '../../shared/render/markdown'
 import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml, questionLabel, hasChoiceOptions } from '../../shared/render/qview'
@@ -410,8 +411,13 @@ export default defineComponent({
       scheduleSave()
     }
 
-    const clearPairs = (q: Question) => { responseOf(q).pairs={}; selectedLeft.value={...selectedLeft.value,[q._uid]:''};void saveNow() }
+    const pairLocked=(q:Question)=>editsLocked()||pacePaused.value||exam.submitted||(!isClozeQuestion(q)&&!!exam.confirmed[q._uid])
+    const clearPairs = (q: Question, left?:string) => {
+      if(pairLocked(q)||!clearOrdinaryPair(matchItems(q),responseOf(q),left))return
+      selectedLeft.value={...selectedLeft.value,[q._uid]:''};void saveNow()
+    }
     const togglePair = (q: Question, left: string) => {
+      if(pairLocked(q))return
       selectedLeft.value = {
         ...selectedLeft.value,
         [q._uid]: selectedLeft.value[q._uid] === left ? '' : left,
@@ -419,11 +425,10 @@ export default defineComponent({
     }
 
     const pairRight = (q: Question, right: string) => {
+      if(pairLocked(q))return
       const left = selectedLeft.value[q._uid]
       if (!left) { toast('先选择左侧项目，再选择右侧项目', ''); return }
-      const r = responseOf(q)
-      for (const [l, value] of Object.entries(r.pairs)) if (value === right) delete r.pairs[l]
-      r.pairs[left] = right
+      if(!assignOrdinaryPair(matchItems(q),responseOf(q),left,right))return
       selectedLeft.value = { ...selectedLeft.value, [q._uid]: '' }
       void saveNow()
     }
@@ -763,7 +768,7 @@ export default defineComponent({
       if (q.type === 'match') {
         const scratch=gapScratchFor(q);if(scratch&&!locked)return <SevenGapAnswerControl question={q} response={r} scratch={scratch} locked={locked} onScratch={v=>{updateGapScratch(q,v);scheduleSave()}} onAnswer={()=>void saveNow()}/>
         const items = matchItems(q)
-        if (!items.lefts.length || !items.rights.length) {
+        if (!ordinaryMatchCompatible(items,r)) {
           return <textarea class="le-textarea" aria-label="配对文字作答" rows={5} value={r.text||Object.entries(r.pairs).map(([l,v])=>l+"="+v).join(";")} disabled={locked}
             placeholder="每行输入一组：左项=右项"
             onInput={(e) => { r.pairs={};r.text = (e.target as HTMLTextAreaElement).value; scheduleSave() }} onBlur={() => void saveNow()} />
@@ -772,21 +777,26 @@ export default defineComponent({
           <div class="le-match">
             <div class="le-match-col">
               {items.lefts.map((left) => (
-                <button type="button" class={[selectedLeft.value[q._uid] === left.id && 'on', r.pairs[left.id] && 'paired']}
+                <button type="button" key={left.id} class={[selectedLeft.value[q._uid] === left.id && 'on', r.pairs[left.id] && 'paired']} aria-pressed={selectedLeft.value[q._uid] === left.id}
                   disabled={locked} onClick={() => togglePair(q, left.id)}>
                   <span innerHTML={renderInline(left.text)}></span>
-                  <small>{r.pairs[left.id] ? `已配 ${r.pairs[left.id]}` : '选择右项'}</small>
+                  <small>{r.pairs[left.id] ? `已配 ${matchedLabel(items.rights,r.pairs[left.id])}` : '选择右项'}</small>
                 </button>
               ))}
             </div>
             <div class="le-match-col">
-              {items.rights.map((right) => (
-                <button type="button" disabled={locked} onClick={() => pairRight(q, right.id)}>
+              {items.rights.map((right) => {
+                const owner=occupiedBy(r,right.id)
+                return <button type="button" key={right.id} class={owner&&'is-used'} disabled={locked} onClick={() => pairRight(q, right.id)}>
                   <span innerHTML={renderInline(right.text)}></span>
+                  {owner&&<small>已用于 {matchedLabel(items.lefts,owner)}{locked?'':'，可改配'}</small>}
                 </button>
-              ))}
+              })}
             </div>
-            <button class="ghost le-clear-pairs" disabled={locked || !Object.keys(r.pairs).length} onClick={()=>clearPairs(q)}>清除配对</button>
+                        <div class="le-match-footer">
+              <button type="button" class="ghost le-unpair" disabled={locked||!r.pairs[selectedLeft.value[q._uid]??'']} onClick={()=>{const left=selectedLeft.value[q._uid];if(left)clearPairs(q,left)}}>解除选中配对</button>
+              <button type="button" class="ghost le-clear-pairs" disabled={locked || !Object.keys(r.pairs).length} onClick={()=>clearPairs(q)}>清除配对</button>
+            </div>
           </div>
         )
       }

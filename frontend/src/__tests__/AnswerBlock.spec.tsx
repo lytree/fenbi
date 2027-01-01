@@ -10,6 +10,7 @@ import type { PaperTextConfig } from '../shared/domain/longText'
 const Harness = defineComponent({
   props: {
     q: { type: Object as PropType<Question>, required: true },
+    locked: Boolean,
     config: {
       type: Object as PropType<PaperTextConfig>,
       default: () => ({ charCount: 'including_punctuation', hardMax: false, countUnit: 'chars' }),
@@ -18,7 +19,7 @@ const Harness = defineComponent({
   setup(props) {
     const Block = useAnswerBlock(
       (q) => responseOf(q),
-      () => false,
+      () => props.locked,
       undefined,
       props.config,
     )
@@ -127,5 +128,21 @@ describe('AnswerBlock（在线练习共享作答控件）', () => {
       await w3.get('.grid-paper-input').setValue('作文')
       expect(responseOf(grid).blanks[0]).toBe('作文')
     } finally { w3.unmount() }
+  })
+  it('普通配对显示题面文字，已占右项可重新配对并明确解除，锁定不可修改', async()=>{
+    const q=blankQuestion('match');q._uid=630;q.id=630;q.answer='l1=r2；l2=r1';q.responseJson={kind:'match',lefts:[{id:'l1',text:'甲词'},{id:'l2',text:'乙词'}],rights:[{id:'r1',text:'解释甲'},{id:'r2',text:'解释乙'}]}
+    startExam([q],'配对测试',{preset:'paper_exam'});const w=mount(Harness,{props:{q}})
+    const left=()=>w.findAll('.exam-match-left'),right=()=>w.findAll('.exam-match-right')
+    await left()[0].trigger('click');await right()[0].trigger('click');expect(responseOf(q).pairs).toEqual({l1:'r1'})
+    expect(left()[0].text()).toContain('解释甲');expect(left()[0].text()).not.toContain('r1');expect(right()[0].text()).toContain('已用于 甲词');expect(right()[0].attributes('disabled')).toBeUndefined()
+    await left()[1].trigger('click');await right()[0].trigger('click');expect(responseOf(q).pairs).toEqual({l2:'r1'});expect(right()[0].text()).toContain('已用于 乙词')
+    await left()[1].trigger('click');await w.get('.exam-match-unpair').trigger('click');expect(responseOf(q).pairs).toEqual({})
+    await left()[0].trigger('click');await right()[1].trigger('click');await w.setProps({locked:true});expect(right()[1].attributes('disabled')).toBeDefined();expect(w.get('.exam-match-clear').attributes('disabled')).toBeDefined();expect(responseOf(q).pairs).toEqual({l1:'r2'})
+    await w.setProps({locked:false});await w.get('.exam-match-clear').trigger('click');expect(responseOf(q).pairs).toEqual({});w.unmount()
+  })
+
+  it('旧普通配对原文或不可靠映射不猜结构',()=>{
+    const q=blankQuestion('match');q._uid=631;q.responseJson={kind:'match',lefts:[{id:'l1',text:'公开左项'}],rights:[{id:'r1',text:'公开右项'}]};q.answer='l1=r1';startExam([q],'旧匹配',{preset:'paper_exam'});responseOf(q).text='legacy=原文'
+    const w=mount(Harness,{props:{q}});expect((w.get('[aria-label="配对文字作答"]').element as HTMLTextAreaElement).value).toBe('legacy=原文');expect(w.find('.exam-match-left').exists()).toBe(false);w.unmount()
   })
 })

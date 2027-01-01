@@ -8436,8 +8436,14 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 .exam-match-left.on { border-color: var(--primary); background: var(--primary-bg); }
 
 .exam-match-left .lt { flex: 1; min-width: 0; }
-.exam-match-left .rt { @include label; color: var(--text-tertiary); white-space: nowrap; }
-.exam-match-right i { margin-left: auto; @include label; font-style: normal; color: var(--text-tertiary); }
+.exam-match-left .rt { @include label; color: var(--text-secondary); white-space: normal; min-width:0; overflow-wrap:anywhere; }
+.exam-match-right { flex-wrap:wrap; min-width:0; min-height:44px; }
+.exam-match-left { flex-wrap:wrap; min-width:0; min-height:44px; }
+.exam-match-left .lt, .exam-match-right > span { overflow-wrap:anywhere; min-width:0; }
+.exam-match-right small { @include label; color:var(--text-secondary); white-space:normal; overflow-wrap:anywhere; }
+.exam-match-right.is-used { background:var(--bg-sunken); color:var(--text-secondary); }
+.exam-match-footer { grid-column:1 / -1; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+.exam-match-footer > button { min-height:44px; }
 
 .exam-order { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 

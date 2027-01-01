@@ -342,12 +342,18 @@
 .le-calc-key.is-clear { color: var(--text-secondary); }
 .le-calc-key.is-equal { background: var(--primary-solid); border-color: var(--primary-solid); color: var(--on-primary); font-weight: 700; }
 .le-count { display: block; margin-top: 6px; text-align: right; color: var(--text-tertiary); font-size: 11px; }
-.le-match { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 24px; }
+.le-match { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 18px; margin-top: 24px; }
 .le-match-col { display: grid; align-content: start; gap: 10px; }
 .le-match-col button { display: flex; justify-content: space-between; gap: 8px; padding: 9px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-container); color: var(--text); text-align: left; }
 .le-match-col button.on,
 .le-match-col button.paired { border-color: var(--primary-active); background: var(--primary-bg); }
-.le-match-col small { color: var(--primary-active); white-space: nowrap; }
+.le-match-col button { min-width: 0; min-height: 44px; flex-wrap: wrap; align-items: center; }
+.le-match-col button > span { min-width: 0; overflow-wrap: anywhere; }
+.le-match-col small { color: var(--primary-active); white-space: normal; min-width: 0; overflow-wrap: anywhere; }
+.le-match-col button.is-used { background: var(--bg-sunken); color: var(--text-secondary); }
+.le-match-col button.is-used small { color: var(--text-secondary); }
+.le-match-footer { grid-column: 1 / -1; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+.le-match-footer > button { min-height: 44px; }
 .le-order { display: grid; gap: 9px; margin-top: 24px; }
 .le-order-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 13px; border: 1px solid var(--border); border-radius: var(--radius); }
 .le-order-row > b { color: var(--primary-active); }

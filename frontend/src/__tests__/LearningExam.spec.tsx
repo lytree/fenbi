@@ -580,4 +580,13 @@ describe('LearningExam 常驻导航与答题卡', () => {
     expect(isComplete(q, r)).toBe(true)
   })
 
+  it('学习端普通配对用公开项目名称显示占用并可改配和解除，不影响其他作答',async()=>{
+    closeExam(false);const q=blankQuestion('match');q._uid=632;q.id=632;q.answer='a=right2；b=right1';q.responseJson={kind:'match',lefts:[{id:'a',text:'甲项'},{id:'b',text:'乙项'}],rights:[{id:'right1',text:'释义一'},{id:'right2',text:'释义二'}]}
+    const other=question(633);startExam([q,other],'普通配对',{preset:'paper_exam'});const w=await mountExam();responseOf(other).text='B'
+    const left=()=>w.findAll('.le-match-col')[0].findAll('button'),right=()=>w.findAll('.le-match-col')[1].findAll('button')
+    await left()[0].trigger('click');await right()[0].trigger('click');expect(left()[0].text()).toContain('释义一');expect(left()[0].text()).not.toContain('right1');expect(right()[0].text()).toContain('已用于 甲项');expect(right()[0].attributes('disabled')).toBeUndefined()
+    await left()[1].trigger('click');await right()[0].trigger('click');expect(responseOf(q).pairs).toEqual({b:'right1'});expect(right()[0].text()).toContain('已用于 乙项')
+    await left()[1].trigger('click');await w.get('.le-unpair').trigger('click');expect(responseOf(q).pairs).toEqual({});expect(responseOf(other).text).toBe('B')
+    await left()[0].trigger('click');await right()[1].trigger('click');await w.get('.le-clear-pairs').trigger('click');expect(responseOf(q).pairs).toEqual({});expect(exam.submitted).toBe(false)
+  })
 })

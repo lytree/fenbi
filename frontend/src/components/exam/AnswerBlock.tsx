@@ -21,6 +21,7 @@ import { isLongTextKind } from '../../shared/domain/spec'
 import GridPaperTextarea from './GridPaperTextarea'
 import OrderAnswerControl from './OrderAnswerControl'
 import SevenGapAnswerControl from './SevenGapAnswerControl'
+import {assignOrdinaryPair,clearOrdinaryPair,matchedLabel,occupiedBy,ordinaryMatchCompatible} from '../../shared/domain/ordinary-match'
 
 const isMulti = (t: string): boolean => t === 'multi' || t === 'uncertain'
 
@@ -71,26 +72,24 @@ export function useAnswerBlock(
   }
 
   const togglePair = (q: Question, left: string) => {
+    if(locked(q))return
     selectedLeft.value = { ...selectedLeft.value, [q._uid]: selectedLeft.value[q._uid] === left ? '' : left }
   }
 
   const pairRight = (q: Question, right: string) => {
+    if(locked(q))return
     const left = selectedLeft.value[q._uid]
     if (!left) {
       toast('先点左边的项，再点右边的项来配对', '')
       return
     }
-    const r = responseOf(q)
-    for (const [l, value] of Object.entries(r.pairs)) {
-      if (value === right) delete r.pairs[l]
-    }
-    r.pairs[left] = right
+    if(!assignOrdinaryPair(matchItems(q),responseOf(q),left,right))return
     selectedLeft.value = { ...selectedLeft.value, [q._uid]: '' }
   }
 
-  const clearPair = (q: Question, left: string) => {
-    const r = responseOf(q)
-    delete r.pairs[left]
+  const clearPair = (q: Question, left?: string) => {
+    if(locked(q)||!clearOrdinaryPair(matchItems(q),responseOf(q),left))return
+    selectedLeft.value={...selectedLeft.value,[q._uid]:''}
   }
 
   const isTF = (q: Question) => q.type === 'truefalse'
@@ -285,7 +284,7 @@ export function useAnswerBlock(
     const scratch=gapScratchFor(q);if(scratch&&!locked(q))return <SevenGapAnswerControl question={q} response={responseOf(q)} scratch={scratch} locked={locked(q)} onScratch={v=>updateGapScratch(q,v)}/>
     const r = responseOf(q)
     const items = matchItems(q)
-    if (!items.lefts.length || !items.rights.length) {
+    if (!ordinaryMatchCompatible(items,r)) {
       return (
         <textarea
           class="exam-textarea"
@@ -296,7 +295,7 @@ export function useAnswerBlock(
         ></textarea>
       )
     }
-    const used = new Set(Object.values(r.pairs))
+    // The occupied right item remains selectable for explicit reassignment.
     const selected = selectedLeft.value[q._uid] ?? ''
     return (
       <div class="exam-match">
@@ -305,40 +304,27 @@ export function useAnswerBlock(
             <button
               type="button"
               key={left.id}
-              class={['exam-match-left', selected === left.id && 'on', r.pairs[left.id] && 'paired']}
+              class={['exam-match-left', selected === left.id && 'on', r.pairs[left.id] && 'paired']} disabled={locked(q)} aria-pressed={selected===left.id}
               onClick={() => togglePair(q, left.id)}
             >
               <span class="lt" innerHTML={renderInline(left.text)}></span>
-              <span class="rt">{r.pairs[left.id] ? `→ ${r.pairs[left.id]}` : '未配对'}</span>
+              <span class="rt">{r.pairs[left.id] ? `→ ${matchedLabel(items.rights,r.pairs[left.id])}` : '未配对'}</span>
             </button>
           ))}
         </div>
         <div class="exam-match-col">
-          {items.rights.map((right) => (
-            <button
-              type="button"
-              key={right.id}
-              class="exam-match-right"
-              disabled={used.has(right.id)}
-              onClick={() => pairRight(q, right.id)}
-            >
+          {items.rights.map((right) => {
+            const owner=occupiedBy(r,right.id)
+            return <button type="button" key={right.id} class={['exam-match-right',owner&&'is-used']} disabled={locked(q)} onClick={()=>pairRight(q,right.id)}>
               <span innerHTML={renderInline(right.text)}></span>
-              <i>{right.id}</i>
+              {owner&&<small>已用于 {matchedLabel(items.lefts,owner)}{locked(q)?'':'，可改配'}</small>}
             </button>
-          ))}
+          })}
         </div>
-        {Object.keys(r.pairs).length
-          ? (
-            <button
-              class="link-btn"
-              onClick={() => {
-                for (const left of Object.keys(r.pairs)) clearPair(q, left)
-              }}
-            >
-              全部清除
-            </button>
-          )
-          : null}
+        <div class="exam-match-footer">
+          <button type="button" class="link-btn exam-match-unpair" disabled={locked(q)||!r.pairs[selected]} onClick={()=>clearPair(q,selected)}>解除选中配对</button>
+          <button type="button" class="link-btn exam-match-clear" disabled={locked(q)||!Object.keys(r.pairs).length} onClick={()=>clearPair(q)}>全部清除</button>
+        </div>
       </div>
     )
   }
