@@ -17,6 +17,7 @@ import LearningGradingBatch from './LearningGradingBatch'
 import VisualImageReview from './VisualImageReview'
 import VisualCubeReview from './VisualCubeReview'
 import VisualMeshReview from './VisualMeshReview'
+import MaterialEvidenceReview from './MaterialEvidenceReview'
 import type { PropType } from 'vue'
 import type { Question, QuestionType } from '../../types'
 import { answerToQuestion } from '../../features/learning/learning-model'
@@ -599,6 +600,7 @@ export default defineComponent({
                   <div innerHTML={renderMaterial(c.material)}></div></details> : null}
                 <div class="lr-stem" innerHTML={renderStem(c.stem) || '（题干缺失）'} onClick={openImage}></div>
                 <Comparison a={c} />
+                <MaterialEvidenceReview key={c.position} material={c.material} grading={c.gradingJson} snapshot={c.hasSnapshot} />
                 {c.note ? <div class="lr-note"><b>我的笔记</b><p>{c.note}</p></div> : null}
                 <nav class="lr-pager" aria-label="复盘题目操作">
                   <div class="lr-pager-nav">

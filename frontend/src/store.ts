@@ -1,3 +1,4 @@
+import { evidenceWarning } from './shared/domain/materialEvidence'
 import {webState} from './shared/api/web-state'
 import { computed, reactive } from 'vue'
 import {
@@ -177,6 +178,8 @@ export function localIssues(q: Question): QIssue[] {
   else gradingSpecIssues(gradingRaw).forEach((x) => {
     out.push({ level: x.level, field: 'grading', message: `评分规格：${x.message}` })
   })
+  const evidence = evidenceWarning(gradingRaw, q.material)
+  if (evidence) out.push({ level: 'warn', field: 'grading', message: evidence })
   return out
 }
 

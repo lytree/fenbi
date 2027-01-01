@@ -468,6 +468,7 @@ object QuestionCardBinder {
                 snapshotCompatible = snapshotCompatible,
                 fontScale = fontScale,
             )
+            MaterialEvidenceReview.bind(b.answerBlock.btnMaterialEvidence, q, readOnly && notes != null && snapshotCompatible && savedResult != null, night)
             bindSolutionMeta(b, q, night, showSource = true)
             // 已有完整解析、即时判分与分屏统一使用 AnswerBlock；背景与间距在该处重绑时重置。
             // 笔记卡只在解析页出现（调用方传 notes 才有；答题页等传 null = 整卡不画）
@@ -477,6 +478,7 @@ object QuestionCardBinder {
                 b.noteCard.visibility = View.GONE
             }
         } else {
+            MaterialEvidenceReview.bind(b.answerBlock.btnMaterialEvidence, q, false, night)
             AnswerBlock.hide(b.answerBlock)
             b.metaBox.visibility = View.GONE
             b.noteCard.visibility = View.GONE

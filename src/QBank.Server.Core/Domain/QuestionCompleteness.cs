@@ -93,6 +93,10 @@ public static class QuestionCompleteness
         if (!gradingValid)
             issues.Add(new("INVALID_GRADING_SPEC", "gradingJson", "评分规格不是合法 JSON 对象"));
 
+        if (gradingValid && MaterialEvidenceAnnotation.Warning(q.GradingJson, q.Material) is { } evidenceWarning)
+            issues.Add(new(evidenceWarning, "gradingJson",
+                evidenceWarning == "MATERIAL_EVIDENCE_PENDING" ? "材料依据待补；可先发布" : "材料依据已失效，请解除或重新标注；可先发布", "warning"));
+
         var supported = IsSupportedType(type);
         if (!supported)
             issues.Add(new("UNSUPPORTED_GRADING_TYPE", "type", "该题型需要人工处理", "warning"));
