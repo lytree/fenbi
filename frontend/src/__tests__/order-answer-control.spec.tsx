@@ -29,3 +29,31 @@ it('no reliable authored bank uses only plain user text and never shows referenc
  q.responseJson={fragments:[{id:'f1',text:'A'},{id:'f1',text:'B'}]};expect(orderItems(q)).toEqual([])
  q.responseJson={fragments:['generated','ids']};expect(orderItems(q)).toEqual([])
 })
+
+it('undo restores the previous explicit operation only and never creates a separate answer field',async()=>{
+ const q=question(),r=reactive(newResponse(q)),save=vi.fn(),w=mount(OrderAnswerControl,{props:{question:q,response:r,onChange:save}})
+ expect(w.get('.order-undo').attributes('disabled')).toBeDefined()
+ await w.findAll('.order-available-button')[0].trigger('click');expect(r.order).toEqual(['f1'])
+ await w.get('.order-undo').trigger('click');expect(r.order).toEqual([]);expect(isAnswered(q,r)).toBe(false);expect(save).toHaveBeenCalledTimes(2)
+ expect(w.get('.order-undo').attributes('disabled')).toBeDefined()
+ await w.findAll('.order-available-button')[0].trigger('click');await w.findAll('.order-available-button')[0].trigger('click')
+ await w.get('[aria-label="上移第 2 项"]').trigger('click');expect(r.order).toEqual(['f2','f1'])
+ await w.get('.order-undo').trigger('click');expect(r.order).toEqual(['f1','f2']);expect(w.get('.order-undo').attributes('disabled')).toBeDefined()
+ await w.get('[aria-label="移除第 2 项"]').trigger('click');expect(r.order).toEqual(['f1']);await w.get('.order-undo').trigger('click');expect(r.order).toEqual(['f1','f2'])
+ await w.get('.order-clear').trigger('click');expect(r.order).toEqual([]);await w.get('.order-undo').trigger('click');expect(r.order).toEqual(['f1','f2'])
+ expect(Object.keys(r).sort()).toEqual(Object.keys(newResponse(q)).sort());w.unmount()
+})
+
+it('undo preserves valid old raw text, invalidates external revision and never crosses question or locked state',async()=>{
+ const q=question(),r=reactive(newResponse(q)),save=vi.fn();r.text='f2,f1';r.order=[]
+ const w=mount(OrderAnswerControl,{props:{question:q,response:r,onChange:save}})
+ await w.get('[aria-label="移除第 2 项"]').trigger('click');expect(r.order).toEqual(['f2']);expect(r.text).toBe('')
+ await w.get('.order-undo').trigger('click');expect(r.order).toEqual([]);expect(r.text).toBe('f2,f1')
+ await w.get('.order-clear').trigger('click');expect(w.get('.order-undo').attributes('disabled')).toBeUndefined()
+ r.order=['f3'];r.text='';await w.vm.$nextTick();expect(w.get('.order-undo').attributes('disabled')).toBeDefined()
+ await w.findAll('.order-available-button')[0].trigger('click');await w.setProps({locked:true});expect(w.find('.order-undo').exists()).toBe(false)
+ await w.setProps({locked:false});expect(w.get('.order-undo').attributes('disabled')).toBeDefined()
+ await w.get('.order-clear').trigger('click');const other=question();other._uid=2;const next=reactive(newResponse(other))
+ await w.setProps({question:other,response:next});expect(w.get('.order-undo').attributes('disabled')).toBeDefined();expect(next.order).toEqual([])
+ other.responseJson={kind:'order',fragments:[]};await w.setProps({question:{...other}});expect(w.find('.order-undo').exists()).toBe(false);w.unmount()
+})

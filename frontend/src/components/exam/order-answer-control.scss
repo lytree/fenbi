@@ -12,4 +12,4 @@
 .order-available-button{display:flex;gap:8px;text-align:left;align-items:center;padding:8px 12px;overflow-wrap:anywhere;min-width:0}
 .order-available-button>span:first-child{color:var(--primary-active)}
 .order-empty{padding:12px;border:1px dashed var(--border);border-radius:var(--radius);margin:0}
-.order-clear{justify-self:end}
+.order-footer-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}.order-footer-actions>button{min-height:44px}.order-clear{justify-self:end}
