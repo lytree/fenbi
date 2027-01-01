@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "source": "docs/67 25个设计ID；template SUBJECT-STUDIO及subject-data中已有示例复用，其余按原设计题型补齐合成题干，不声称是原未取得的逐字题面。",
+  "source": "docs/67 25个设计ID；template SUBJECT-STUDIO及subject-data中已有示例复用，其余按原设计题型补齐合成题干，不声称是原未取得的逐字题面。 B10 用现有配对式5空×7项兑现选项占用；非文中拖放专用控件。A09/B07 使用独立绘制的内嵌 PNG。",
   "samples": [
     {
       "id": "A01",
@@ -449,7 +449,7 @@
       "profile": "MATH",
       "label": "几何证明",
       "stem": "【A09】证明等腰三角形两底角相等，说明理由。",
-      "material": "合成题图：△ABC 中 AB=AC，AD 平分∠BAC。",
+      "material": "合成题图：△ABC 中 AB=AC，AD 平分∠BAC。\n\n![等腰三角形合成示意图](data:image/png;base64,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)",
       "type": "subjective",
       "responseSpec": {
         "version": 1,
@@ -480,7 +480,7 @@
       "profile": "MATH",
       "label": "读图填空",
       "stem": "【B07】图示长方形边长3 cm与4 cm，求周长（请填写单位）。",
-      "material": "合成图示：长 4 cm，宽 3 cm。",
+      "material": "合成图示：长 4 cm，宽 3 cm。\n\n![长方形合成示意图](data:image/png;base64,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)",
       "type": "fill",
       "responseSpec": {
         "version": 1,
@@ -681,50 +681,80 @@
       "id": "B10",
       "profile": "ENGLISH",
       "label": "七选五",
-      "stem": "【B10】Complete the sentence: May borrows books. ____.",
-      "material": "The library opens at nine. May reads there every day. She borrows books and returns them on Friday.",
-      "type": "single",
+      "stem": "【B10】Read the passage with five gaps. Choose one of seven sentences for each gap.",
+      "material": "May visits the library. [1]\nShe chooses a book. [2]\nThe desk is open. [3]\nShe borrows the book. [4]\nOn Friday she visits again. [5]",
+      "type": "match",
       "responseSpec": {
         "version": 1,
-        "kind": "single"
+        "kind": "match",
+        "expectedCount": 5,
+        "lefts": [
+          {
+            "id": "g1",
+            "text": "Gap 1"
+          },
+          {
+            "id": "g2",
+            "text": "Gap 2"
+          },
+          {
+            "id": "g3",
+            "text": "Gap 3"
+          },
+          {
+            "id": "g4",
+            "text": "Gap 4"
+          },
+          {
+            "id": "g5",
+            "text": "Gap 5"
+          }
+        ],
+        "rights": [
+          {
+            "id": "r1",
+            "text": "She returns the book."
+          },
+          {
+            "id": "r2",
+            "text": "She shows her library card."
+          },
+          {
+            "id": "r3",
+            "text": "She walks inside."
+          },
+          {
+            "id": "r4",
+            "text": "She reads the title."
+          },
+          {
+            "id": "r5",
+            "text": "The assistant checks the book."
+          },
+          {
+            "id": "r6",
+            "text": "The station is closed."
+          },
+          {
+            "id": "r7",
+            "text": "It is snowing."
+          }
+        ]
       },
       "gradingSpec": {
         "version": 1,
         "mode": "auto"
       },
-      "reference": "A",
-      "user": "A",
+      "reference": "g1=r3;g2=r4;g3=r2;g4=r5;g5=r1",
+      "user": "g1=r3;g2=r4;g3=r2;g4=r5;g5=r1",
       "score": 2,
-      "options": [
-        {
-          "key": "A",
-          "text": "She returns them on Friday."
-        },
-        {
-          "key": "B",
-          "text": "The station is closed."
-        },
-        {
-          "key": "C",
-          "text": "It is snowing."
-        },
-        {
-          "key": "D",
-          "text": "We eat lunch."
-        },
-        {
-          "key": "E",
-          "text": "Turn left."
-        },
-        {
-          "key": "F",
-          "text": "The dog runs."
-        },
-        {
-          "key": "G",
-          "text": "The bus is late."
-        }
-      ]
+      "structuredAnswer": {
+        "g1": "r3",
+        "g2": "r4",
+        "g3": "r2",
+        "g4": "r5",
+        "g5": "r1"
+      }
     },
     {
       "id": "B11",
