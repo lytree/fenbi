@@ -61,6 +61,80 @@ export function evidenceStatus(grading:unknown,material:string):{state:'none'|'p
   return {state:'linked',anchor:expected}
 }
 export function evidenceWarning(grading:unknown,material:string):string {
+  const raw=specObject(specObject(grading)?.materialEvidence)
+  if(raw?.version===2){
+    const c=evidenceCounts(grading,material)
+    if(evidenceBlocksPublish(grading,material))return c.stale+" 处材料依据已失效，请逐处解除或重新标注后发布"
+    if(c.pending)return c.pending+" 处材料依据待补；可先发布"
+    return ""
+  }
   const status=evidenceStatus(grading,material).state
   return status==='stale'?'材料依据已失效，请解除或重新标注；可先发布':status==='pending'?'材料依据待补；可先发布':''
+}
+
+export type EvidenceRef = ({id:string;state:'pending'} | ({id:string;state:'stale';quote:string} & Partial<Pick<LinkedEvidence,'start'|'end'|'materialSha256'>>) | ({id:string} & Omit<LinkedEvidence,'version'>))
+export type LinkedEvidence = Extract<MaterialEvidence,{state:'linked'}>
+export type EvidenceV2 = {version:2;refs:EvidenceRef[]}
+export function evidenceRefs(grading:unknown,material:string):EvidenceRef[] {
+  const raw=specObject(grading)?.materialEvidence
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return []
+  const obj=specObject(raw)
+  if(obj?.version===1){
+    const status=evidenceStatus(grading,material), id='legacy'
+    if(status.state==='linked'&&status.anchor){const {version,...anchor}=status.anchor;return [{id,...anchor}]}
+    if(status.state==='pending')return [{id,state:'pending'}]
+    return [{id,state:'stale',quote:typeof obj.quote==='string'?obj.quote.slice(0,2000):''}]
+  }
+  if(obj?.version!==2||!Array.isArray(obj.refs)||obj.refs.length>64)return []
+  const ids=new Set<string>()
+  return obj.refs.flatMap((r:unknown):EvidenceRef[]=>{
+    if(!r||typeof r!=='object'||Array.isArray(r))return []
+    const entry=specObject(r)
+    if(!entry||typeof entry.id!=='string'||!/^[\w-]{1,64}$/.test(entry.id)||ids.has(entry.id))return []
+    ids.add(entry.id)
+    if(entry.state==='pending')return Object.keys(entry).every(k=>k==='id'||k==='state')?[{id:entry.id,state:'pending'}]:[]
+    const full={...entry,version:1}
+    const status=evidenceStatus({materialEvidence:full},material)
+    if(entry.state==='linked'&&status.state==='linked'&&status.anchor){const {version,...anchor}=status.anchor;return [{id:entry.id,...anchor}]}
+    return [{id:entry.id,state:'stale',quote:typeof entry.quote==='string'?entry.quote.slice(0,2000):''}]
+  })
+}
+export function evidenceV2(refs:EvidenceRef[]):EvidenceV2 {return {version:2,refs}}
+export function evidenceCounts(grading:unknown,material:string){
+  const refs=evidenceRefs(grading,material)
+  return {linked:refs.filter(r=>r.state==='linked').length,pending:refs.filter(r=>r.state==='pending').length,stale:refs.filter(r=>r.state==='stale').length}
+}
+export function evidenceBlocksPublish(grading:unknown,material:string):boolean {
+  const raw=specObject(specObject(grading)?.materialEvidence)
+  if(raw?.version!==2)return false
+  return !Array.isArray(raw.refs)||raw.refs.length===0||raw.refs.length>64||
+    evidenceRefs(grading,material).length!==raw.refs.length||evidenceCounts(grading,material).stale>0
+}
+function uniqueAt(text:string,quote:string):number {
+  if(!quote)return -1
+  const start=text.indexOf(quote)
+  return start>=0&&text.indexOf(quote,start+1)<0?start:-1
+}
+/** Only explicit editor material replacement may relocate. Both old and new material
+ * must contain a unique exact occurrence of the unchanged quote; never guess on read. */
+export function relocateEvidence(grading:unknown,oldMaterial:string,newMaterial:string):EvidenceV2|null {
+  if(oldMaterial===newMaterial||!specObject(grading)?.materialEvidence)return null
+  const refs=evidenceRefs(grading,oldMaterial)
+  if(!refs.length)return null
+  return evidenceV2(refs.map(r=>{
+    if(r.state!=='linked')return r
+    const start=uniqueAt(newMaterial,r.quote)
+    if(uniqueAt(oldMaterial,r.quote)!==r.start||start<0)return {id:r.id,state:'stale',quote:r.quote}
+    const anchor=buildEvidence(newMaterial,start,start+r.quote.length)
+    if(anchor?.state!=='linked')return {id:r.id,state:'stale',quote:r.quote}
+    const {version,...value}=anchor
+    return {id:r.id,...value}
+  }))
+}
+export function verifiedEvidence(grading:unknown,material:string):Array<Extract<EvidenceRef,{state:'linked'}>> {
+  // Malformed or duplicate v2 entries fail closed as a set, never partially trust them.
+  const raw=specObject(specObject(grading)?.materialEvidence)
+  const refs=evidenceRefs(grading,material)
+  if(raw?.version===2&&(!Array.isArray(raw.refs)||raw.refs.length!==refs.length))return []
+  return refs.filter((r):r is Extract<EvidenceRef,{state:'linked'}>=>r.state==='linked')
 }

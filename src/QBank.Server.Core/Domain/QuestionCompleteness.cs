@@ -95,7 +95,7 @@ public static class QuestionCompleteness
 
         if (gradingValid && MaterialEvidenceAnnotation.Warning(q.GradingJson, q.Material) is { } evidenceWarning)
             issues.Add(new(evidenceWarning, "gradingJson",
-                evidenceWarning == "MATERIAL_EVIDENCE_PENDING" ? "材料依据待补；可先发布" : "材料依据已失效，请解除或重新标注；可先发布", "warning"));
+                evidenceWarning == "MATERIAL_EVIDENCE_PENDING" ? "材料依据待补；可先发布" : "材料依据已失效，请解除或重新标注后发布", MaterialEvidenceAnnotation.BlocksPublish(q.GradingJson,q.Material) ? "error" : "warning"));
 
         var supported = IsSupportedType(type);
         if (!supported)

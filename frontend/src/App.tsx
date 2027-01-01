@@ -24,7 +24,7 @@ import { readAnnotationQuery } from './features/annotation/annotation-route'
 import {
   DIFFICULTY_LEVELS, TYPE_SHORT, addQuestion, addQuestionToGroup, bankOverview, closeModal, closeTool,
   currentQuestions, currentSheet, difficultyCounts, filtersActive, flushDraft,
-  handleImportFiles, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
+  handleImportFiles, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog, undoLastPaste,
   mindmap, openSet, openTool, publish, recite, resetFilters,
   moveQuestion, duplicateQuestion, disableQuestion, selectMany, toggleSelected, isSelected, setQuestionVisibility, disableSelected, scheduleSearch, searchUi, setSearchScope, showErrors, startDraftAutoSave, state,
   stopDraftAutoSave, switchMode, switchSheet, toast, typeCounts, ui, visibleIndexes, updateQuestion,
@@ -542,6 +542,7 @@ export default defineComponent({
                         <button class="ghost sm v4-secondary-tools ed-icon-only" title="题目工具" aria-label="题目工具" onClick={e=>context.open(e,[
                           {label:continuousMode.value?"单题编辑":"连续编辑",run:()=>{state.view="list";tableMode.value=false;continuousMode.value=!continuousMode.value}},
                           {label:"批量粘贴",disabled:!state.paper,run:openPasteDialog},
+                          {label:"撤销上次批量粘贴",disabled:!state.paper,run:()=>void undoLastPaste()},
                           {label:"导入文件",disabled:!state.paper,run:()=>{(document.getElementById("file-import") as HTMLInputElement|null)?.click()}},
                           {label:"查重",disabled:!state.paper,run:()=>openTool("dedupe")}
                         ])}>{editorIconLabel("more","更多 ⋯")}</button>

@@ -22,4 +22,15 @@ class MaterialEvidenceTest {
         assertNull(MaterialEvidence.verified("""{"materialEvidence":{"version":1,"state":"pending"}}""",material))
         assertNull(MaterialEvidence.verified(spec(material.indexOf("🙂")+1,material.length).toString(), material))
     }
+    @Test fun verifiesIndependentV2WithoutPendingOrStale(){
+        val first=spec(0,4).getJSONObject("materialEvidence").apply{remove("version");put("id","a")}
+        val last=spec(material.lastIndexOf("重复"),material.length).getJSONObject("materialEvidence").apply{remove("version");put("id","b")}
+        val pending=JSONObject().put("id","p").put("state","pending")
+        val refs=org.json.JSONArray().put(first).put(pending).put(last)
+        val root=JSONObject().put("materialEvidence",JSONObject().put("version",2).put("refs",refs))
+        assertEquals(listOf("第一段。","重复🙂。"),MaterialEvidence.verifiedAll(root.toString(),material).map{it.quote})
+        assertTrue(MaterialEvidence.verifiedAll(root.toString(),material+"改").isEmpty())
+        refs.put(first)
+        assertTrue(MaterialEvidence.verifiedAll(root.toString(),material).isEmpty())
+    }
 }

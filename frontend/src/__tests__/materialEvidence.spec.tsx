@@ -5,7 +5,7 @@ import { reactive } from 'vue'
 import { blankQuestion, localIssues } from '../store'
 import MaterialEvidenceEditor from '../components/editor/MaterialEvidenceEditor'
 import MaterialEvidenceReview from '../components/learning/MaterialEvidenceReview'
-import { buildEvidence,evidenceStatus,materialDigest } from '../shared/domain/materialEvidence'
+import { buildEvidence,evidenceStatus,materialDigest,evidenceRefs,evidenceV2,relocateEvidence,evidenceCounts,evidenceBlocksPublish } from '../shared/domain/materialEvidence'
 import { gradingSpecOf } from '../shared/domain/spec'
 
 describe('material evidence exact review',()=>{
@@ -22,7 +22,7 @@ describe('material evidence exact review',()=>{
     expect(buildEvidence(source,source.indexOf('🙂')+1,source.length)).toBeNull()
     expect(evidenceStatus({materialEvidence:{version:1,state:'pending'}},source).state).toBe('pending')
   })
-  it('author selection persists without disturbing existing grading; stale removal warns without blocking',async()=>{
+  it('author selection persists without disturbing existing grading; stale removal blocks only until explicit release',async()=>{
     const q=reactive(blankQuestion('subjective')); q.material='甲\r\n乙\r\n甲';q.stem='题';q.score=5
     q.gradingSpec={mode:'manual',unknown:'keep'}
     const wrapper=mount(MaterialEvidenceEditor,{props:{question:q}})
@@ -30,13 +30,13 @@ describe('material evidence exact review',()=>{
     const textarea=wrapper.get('textarea').element as HTMLTextAreaElement
     textarea.setSelectionRange(4,5)
     await wrapper.findAll('button').find(b=>b.text()==='保存选中依据')!.trigger('click')
-    expect(gradingSpecOf(q)).toMatchObject({mode:'manual',unknown:'keep',materialEvidence:{state:'linked',quote:'甲',start:6,end:7}})
+    expect(gradingSpecOf(q)).toMatchObject({mode:'manual',unknown:'keep',materialEvidence:{version:2,refs:[{state:'linked',quote:'甲',start:6,end:7}]}})
     q.material='改'+q.material
     await wrapper.vm.$nextTick()
     expect(wrapper.text()).toContain('失效')
-    expect(localIssues(q).some(i=>i.level==='warn'&&i.message.includes('材料依据'))).toBe(true)
-    await wrapper.findAll('button').find(b=>b.text().includes('解除依据'))!.trigger('click')
-    expect(gradingSpecOf(q)).toMatchObject({materialEvidence:{version:1,state:'pending'}})
+    expect(localIssues(q).some(i=>i.level==='error'&&i.message.includes('材料依据'))).toBe(true)
+    await wrapper.findAll('button').find(b=>b.text().includes('解除此处依据'))!.trigger('click')
+    expect(gradingSpecOf(q)).toMatchObject({materialEvidence:{version:2,refs:[{state:'pending'}]}})
     wrapper.unmount()
   })
   it('only matching immutable snapshot can expose and locate the precise section',async()=>{
@@ -53,4 +53,17 @@ describe('material evidence exact review',()=>{
     expect(wrapper.find('button').exists()).toBe(false)
     wrapper.unmount()
   })
-})
+  it('relocates only unique unchanged refs, preserving per-reference pending identity',()=>{
+    const material='甲段唯一。\n乙段唯一。\n丙段唯一。'
+    function ref(id:string,quote:string){const a=buildEvidence(material,material.indexOf(quote),material.indexOf(quote)+quote.length)!;if(a.state!=='linked')throw Error();const {version,...anchor}=a;return {id,...anchor}}
+    const grading={materialEvidence:evidenceV2([ref('a','甲段唯一。'),ref('b','乙段唯一。'),ref('c','丙段唯一。')])}
+    const newMaterial='前导段。\n'+material.replace('甲段唯一。','甲段改写。')+'\n丙段唯一。'
+    const next=relocateEvidence(grading,material,newMaterial)!
+    expect(next.refs.map(r=>[r.id,r.state])).toEqual([['a','stale'],['b','linked'],['c','stale']])
+    expect(evidenceBlocksPublish({materialEvidence:next},newMaterial)).toBe(true)
+    const released=evidenceV2(next.refs.map(r=>r.state==='stale'?{id:r.id,state:'pending'}:r))
+    expect(evidenceCounts({materialEvidence:released},newMaterial)).toEqual({linked:1,stale:0,pending:2})
+    expect(evidenceBlocksPublish({materialEvidence:released},newMaterial)).toBe(false)
+    const deleted=relocateEvidence(grading,material,material.replace('乙段唯一。',''))!
+    expect(deleted.refs.map(r=>r.state)).toEqual(['linked','stale','linked'])
+  })})

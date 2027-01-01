@@ -25,4 +25,19 @@ public sealed class MaterialEvidenceTests
         q.GradingJson="""{"mode":"manual","materialEvidence":{"version":1,"state":"pending"}}""";
         Assert.Contains(QuestionCompleteness.Evaluate(q).Issues,x=>x.Code=="MATERIAL_EVIDENCE_PENDING"&&x.Severity=="warning");
     }
+    [Fact]
+    public void V2IndependentPendingAndInvalidEntries()
+    {
+        const string material="明文。";
+        string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material))).ToLowerInvariant();
+        var linked=new {id="valid",state="linked",materialSha256=hash,start=0,end=3,quote=material};
+        string Build(params object[] refs)=>JsonSerializer.Serialize(new{materialEvidence=new{version=2,refs}});
+        var pending=new{id="pending",state="pending"};
+        Assert.Equal("MATERIAL_EVIDENCE_PENDING",MaterialEvidenceAnnotation.Warning(Build(linked,pending),material));
+        Assert.False(MaterialEvidenceAnnotation.BlocksPublish(Build(linked,pending),material));
+        Assert.True(MaterialEvidenceAnnotation.BlocksPublish(Build(linked,new{id="bad",state="stale",quote="旧文"}),material));
+        Assert.True(MaterialEvidenceAnnotation.BlocksPublish(Build(linked,new{id="pending",state="pending",quote="禁止发布"}),material));
+        Assert.True(MaterialEvidenceAnnotation.BlocksPublish(Build(linked,linked),material));
+        Assert.True(MaterialEvidenceAnnotation.BlocksPublish(Build(linked,pending),material+"变化"));
+    }
 }
