@@ -159,13 +159,15 @@ public sealed class AttemptImportServiceTests
         {
             Answers = [new("q1", "", 0, null, "tampered", false, 1, null, [])],
         };
-        // 不同 submission + 同 recordGid 允许作为草稿更新；已确认答案不得改写。
-        var (_, error) = await AttemptImportService.ConfirmAsync(
+        // 已完成的正式答卷不能被不同票据的草稿重开，即使逐题答案已有人工确认保护。
+        var (rejected, error) = await AttemptImportService.ConfirmAsync(
             db, db.Accounts.Single(), draft, "dev", 400);
-        Assert.Null(error);
+        Assert.Null(rejected);
+        Assert.Equal(AttemptImportService.HistoryLocked,error);
         db.ChangeTracker.Clear();
         answer = await db.RecordAnswers.SingleAsync(a => a.QuestionGid == "q1");
         Assert.Equal("B", answer.UserAnswer);
         Assert.Equal(5, answer.Earned);
+        var record=await db.Records.SingleAsync();Assert.Equal("done",record.Status);Assert.Equal(Package().SubmissionId,record.SubmissionId);
     }
 }

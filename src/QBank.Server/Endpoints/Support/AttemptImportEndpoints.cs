@@ -61,7 +61,7 @@ public static class AttemptImportEndpoints
             var (saved, importError) = await AttemptImportService.ConfirmAsync(
                 db, account, package, request.Headers["x-qbank-device"].ToString(), Api.Now(),
                 request.HttpContext.RequestAborted);
-            if (saved is null) return Api.Error(400, "ATTEMPT_IMPORT_INVALID", importError ?? "导入失败");
+            if (saved is null) return importError==AttemptImportService.HistoryLocked?Api.Error(409,"ATTEMPT_HISTORY_LOCKED",importError):Api.Error(400, "ATTEMPT_IMPORT_INVALID", importError ?? "导入失败");
             return Results.Json(new
             {
                 recordGid = saved.Gid,

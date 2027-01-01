@@ -276,6 +276,25 @@ public static class SyncPush
                 || submitNode.GetInt64() == row.SubmittedAt);
     }
 
+    private static bool CompletedRecordIdentityMatches(RecordRow row,JsonElement p)
+    {
+        bool Number(string name,long value)=>!p.TryGetProperty(name,out var x)||(x.ValueKind==JsonValueKind.Number&&x.TryGetInt64(out var n)&&n==value);
+        bool Text(string name,string value)=>!p.TryGetProperty(name,out var x)||(x.ValueKind==JsonValueKind.String&&x.GetString()==value);
+        if(!Text("status",row.Status)||!Number("startedAt",row.StartedAt)||!Number("submittedAt",row.SubmittedAt)||!Number("durationSec",row.DurationSec)||!Text("paperGid",row.PaperGid))return false;
+        if(!RecordStore.IsServerConfirmed(row.GradingSource))return true;
+        var nested=p.TryGetProperty("session",out var session)&&session.ValueKind==JsonValueKind.Object;
+        bool SessionText(string name,string value)=>p.TryGetProperty(name,out var direct)?direct.ValueKind==JsonValueKind.String&&direct.GetString()==value:
+            !nested||!session.TryGetProperty(name,out var x)||(x.ValueKind==JsonValueKind.String&&x.GetString()==value);
+        return Text("mode",row.Mode)&&Text("scope",row.Scope)&&SessionText("sessionMode",row.SessionMode)&&SessionText("sourceType",row.SourceType)&&SessionText("sourceKey",row.SourceKey)&&
+            SessionText("contentFingerprint",row.ContentFingerprint)&&SessionText("profileSnapshot",row.ProfileSnapshot)&&SessionText("paperKindSnapshot",row.PaperKindSnapshot);
+    }
+
+    private static bool ConfirmedItemMatches(RecordItemRow row,JsonElement p)=>
+        Api.Int(p,"position",row.Position)==row.Position&&Api.Text(p,"questionGid",row.QuestionGid)==row.QuestionGid&&
+        Api.Text(p,"sourcePaperGid",row.SourcePaperGid)==row.SourcePaperGid&&Api.Text(p,"sourcePaperNameSnapshot",row.SourcePaperNameSnapshot)==row.SourcePaperNameSnapshot&&
+        Api.Text(p,"sourceSubjectSnapshot",row.SourceSubjectSnapshot)==row.SourceSubjectSnapshot&&Api.Text(p,"sourceProfileSnapshot",row.SourceProfileSnapshot)==row.SourceProfileSnapshot&&
+        Api.Text(p,"sourcePaperKindSnapshot",row.SourcePaperKindSnapshot)==row.SourcePaperKindSnapshot&&Api.Text(p,"sourceScopeKey",row.SourceScopeKey)==row.SourceScopeKey&&Api.Text(p,"contentFingerprint",row.ContentFingerprint)==row.ContentFingerprint;
+
     private static (string Record, string Question)? SplitPair(string gid)
     {
         var at = gid.IndexOf(':');
@@ -740,6 +759,9 @@ public static class SyncPush
                 }
                 if (!await PrivateAnswerPages.MayApplyRecordAsync(db, account.Id, existing, payload, now))
                     return PushRejected(index, "PRIVATE_PAGES_LOCKED", "已收取原稿，不能重开或改变会话类型/计时");
+                // Completed attempts cannot be reopened or have their historical clock/identity overwritten by a legacy writer.
+                if(existing.Status==SessionContract.RecordStatusDone&&!CompletedRecordIdentityMatches(existing,payload))
+                    return PushConflict(index,existing.Rev,RecordStore.ToDto(existing));
                 if(existing.Status==SessionContract.RecordStatusDone && await PrivateAnswerPages.HasCollectionAsync(db,account.Id,gid))
                     return new PushResult(index,"merged",Rev:existing.Rev,Value:RecordStore.ToDto(existing));
                 if (existing.SourceDeviceId.Length == 0 && await db.LearningClients.AnyAsync(c => c.AccountId == account.Id && c.ClientId == deviceId))
@@ -766,6 +788,8 @@ public static class SyncPush
                 {
                     return PushRejected(index, "NOT_FOUND", "找不到对应作答记录");
                 }
+                if(payload.TryGetProperty("questionGid",out var answerIdentity)&&(answerIdentity.ValueKind!=JsonValueKind.String||answerIdentity.GetString()!=gid))
+                    return PushRejected(index,"VALIDATION_FAILED","逐题结果题目标识与同步键不一致");
                 var existing = await db.RecordAnswers
                     .FirstOrDefaultAsync(a => a.RecordGid == recordGid && a.QuestionGid == gid);
                 if(existing is null&&await db.PrivateAnswerTransferReceipts.AnyAsync(x=>x.AccountId==account.Id&&x.RecordGid==recordGid&&x.IntroducedCommitment!=0))
@@ -793,6 +817,13 @@ public static class SyncPush
                     return PushApplied(index, 1, change.Seq);
                 }
                 if (baseRev != existing.Rev) return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
+                if(RecordStore.IsConfirmedAnswer(existing)&&!await PrivateAnswerPages.HasQuestionCollectionAsync(db,account.Id,recordGid,gid))
+                {
+                    // A legacy exact/source-compatible refresh is a read-only acknowledgement, not an extra grading revision.
+                    if(!PrivateAnswerPages.SameBoundAnswer(existing,payload)||Api.Number(payload,"full",existing.Full)!=existing.Full)
+                        return PushConflict(index,existing.Rev,RecordStore.ToDto(existing));
+                    return new PushResult(index,"merged",Rev:existing.Rev,Value:RecordStore.ToDto(existing));
+                }
                 RecordStore.ApplyAnswer(existing, payload, now);
                 existing.Rev += 1;
                 await PrivateAnswerPages.BindSyncedAnswerAsync(db,account.Id,existing,now,deviceId);
@@ -876,6 +907,12 @@ public static class SyncPush
                         ? new PushResult(index,"merged",Rev:existing.Rev,Value:RecordStore.ToDto(existing))
                         : PushConflict(index,existing.Rev,RecordStore.ToDto(existing));
                 if (baseRev != existing.Rev) return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
+                var historicalParent=await db.Records.AsNoTracking().SingleAsync(r=>r.AccountId==account.Id&&r.Gid==recordGid);
+                if(historicalParent.Status==SessionContract.RecordStatusDone&&
+                    (RecordStore.IsServerConfirmed(historicalParent.GradingSource)||await db.RecordAnswers.AnyAsync(a=>a.RecordGid==recordGid&&a.QuestionGid==questionGid&&(a.GradingSource=="server_auto"||a.GradingSource=="server_confirmed"||a.GradingSource=="human"||a.ReviewStatus=="confirmed"))))
+                    return ConfirmedItemMatches(existing,payload)
+                        ?new PushResult(index,"merged",Rev:existing.Rev,Value:RecordStore.ToDto(existing))
+                        :PushConflict(index,existing.Rev,RecordStore.ToDto(existing));
                 ApplyRecordItem(existing, payload, now);
                 existing.Rev += 1;
                 var itemChange = Accounts.RecordChange(db, account.Id, "record_item", gid, "upsert", existing.Rev, now);
