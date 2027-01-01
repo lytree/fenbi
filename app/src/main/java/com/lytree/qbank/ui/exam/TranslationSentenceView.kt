@@ -49,6 +49,11 @@ object TranslationSentences {
         val items=source(q)?:return null;val parts=draft(items,text)?:return null;if(text.isBlank())return null
         return items.mapIndexed{i,item->"第 "+(i+1)+" 句："+(parts[item.id]?:"未作答")}.joinToString("\n")
     }
+    /** Caller supplies verified frozen source only; retain exact learner text and missing sentences. */
+    fun concordance(q:Question,text:String):String? {
+        val items=source(q)?:return null;val parts=draft(items,text)?:return null;if(text.isBlank())return null
+        return items.mapIndexed{i,item->"第 ${i+1} 句\n原文：${item.text}\n译文：${parts[item.id]?:"未作答"}"}.joinToString("\n\n")
+    }
     fun content(items:List<Source>,parts:Map<String,String>)=items.joinToString("\n"){parts[it.id].orEmpty()}
 }
 

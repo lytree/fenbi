@@ -24,9 +24,13 @@ export function sentenceDraft(items:TranslationSentence[],text:string):Record<st
 }
 export function sentenceContent(items:TranslationSentence[],parts:Record<string,string>):string{return items.map(({id})=>parts[id]??'').join('\n')}
 /** Only decode against a supplied authoritative frozen question; otherwise show raw unchanged. */
-export function readableTranslation(q:unknown,text:string):string|null{
+export function frozenTranslationRows(q:unknown,text:string):Array<{number:number;source:string;translation:string|null}>|null{
  if(!q||typeof q!=='object')return null;const v=q as Record<string,unknown>;let raw=v.responseSpec??v.responseJson;try{if(typeof raw==='string')raw=JSON.parse(raw)}catch{return null}
  if(!raw||typeof raw!=='object'||Array.isArray(raw)||typeof v.stem!=='string'||typeof v.material!=='string')return null
  const items=translationSentences(raw as Record<string,unknown>,String(v.type??''),v.stem,v.material);if(!items)return null;const parts=sentenceDraft(items,text);if(!parts||!text.trim())return null
- return items.map(({id},i)=>'第 '+(i+1)+' 句：'+(parts[id]??'未作答')).join('\n')
+ return items.map(({id,text},i)=>({number:i+1,source:text,translation:parts[id]??null}))
+}
+export function readableTranslation(q:unknown,text:string):string|null{
+ const rows=frozenTranslationRows(q,text)
+ return rows?rows.map(row=>'第 '+row.number+' 句：'+(row.translation??'未作答')).join('\n'):null
 }

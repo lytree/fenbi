@@ -474,6 +474,11 @@
 .le-analysis,
 .lr-analysis { margin-top: 18px; line-height: 1.85; }
 .lr-frozen-scratch pre { margin:8px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; color:var(--text); }
+.lr-translation-concordance { list-style:none; padding:0; margin:8px 0 0; display:grid; gap:10px; }
+.lr-translation-concordance li { min-width:0; border-top:1px solid var(--border); padding:8px 0 0; }
+.lr-translation-concordance li > div { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px; align-items:baseline; }
+.lr-translation-concordance small { color:var(--text-secondary); }
+.lr-translation-concordance p { margin:4px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .le-analysis h4,
 .lr-analysis h4,
 .lr-rubric h4 { margin: 0 0 8px; font-size: 13px; color: var(--ink-deep); }

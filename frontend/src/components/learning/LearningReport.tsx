@@ -1,7 +1,8 @@
 import {frozenWritingWordReview} from '../../shared/domain/longText'
 import {frozenNumericReview} from '../../shared/domain/numeric-review'
 import {frozenScratchReview} from '../../shared/domain/frozen-scratch-review'
-import {readableTranslation} from '../../shared/domain/translation-sentences'
+import {readableTranslation,frozenTranslationRows} from '../../shared/domain/translation-sentences'
+import {frozenStructuredLabels} from '../../shared/domain/frozen-structured-review'
 import { LearnerGlyph, LearnerIconLabel } from './LearnerIcon'
 import PrivateRecordTransferPanel from '../grading/PrivateRecordTransferPanel'
 import {observeStudyGeneration} from '../../features/learning/study-recovery'
@@ -419,6 +420,9 @@ export default defineComponent({
       const wordReview=a.hasSnapshot?frozenWritingWordReview(a,a.userAnswer):null
       const numericReview=record.value&&record.value.submittedAt>0&&['done','submitted'].includes(record.value.status)?frozenNumericReview(a.type,a.responseJson,a.hasSnapshot):null
       const scratchReview=frozenScratchReview(record.value,a)
+      const ordinaryCompleted=!!record.value&&record.value.submittedAt>0&&['done','submitted'].includes(record.value.status)&&['paper','scope','wrong','record_wrong','favorite','review_due','manual'].includes(record.value.scope)&&record.value.sourceKey!=='private-paper'&&!(a.privatePageCount??0)
+      const structuredReview=ordinaryCompleted?frozenStructuredLabels(a):null
+      const translationRows=ordinaryCompleted&&a.hasSnapshot?frozenTranslationRows(a,a.userAnswer):null
       return (
         <section class="lr-comparison" aria-label="答案对比" onClick={openImage}>
           <h3 class="lr-comparison-title">答案对比与评分</h3>
@@ -426,8 +430,8 @@ export default defineComponent({
             ? <><div class="lr-revealed-options" innerHTML={optionListHtml(answerToQuestion(a), { keys, userKeys })}></div><div class="lr-answer-grid learner-answer-line"><div class="is-right"><span>正确答案</span><strong>{answerText(a.type,a.answer)||'待补答案'}</strong></div><div class={['is-mine','is-'+statusOf(a)]}><span>你的答案</span><strong>{answerText(a.type,a.userAnswer)||'未作答'}</strong></div><div class="learner-answer-score"><span>得分</span><strong>{roundScore(a.earned)} / {roundScore(a.full)}</strong></div></div></>
             : (
               <div class="lr-answer-grid">
-                <div class="is-right"><span>正确答案 / 参考答案</span><strong>{answerText(a.type, a.answer) || referenceAnswerFallback(answerToQuestion(a))}</strong></div>
-                <div class="is-mine"><span>你的答案</span><strong>{structuredAnswer(a)}</strong></div>
+                <div class="is-right"><span>正确答案 / 参考答案</span><strong>{structuredReview?.reference??(answerText(a.type, a.answer) || referenceAnswerFallback(answerToQuestion(a)))}</strong></div>
+                                <div class="is-mine"><span>你的答案</span>{translationRows?<ol class="lr-translation-concordance" aria-label="原句与译文对照">{translationRows.map(row=><li key={row.number}><b>第 {row.number} 句</b><div><small>原文</small><p>{row.source}</p></div><div><small>译文</small><p>{row.translation??'未作答'}</p></div></li>)}</ol>:<strong>{structuredReview?.user??structuredAnswer(a)}</strong>}</div>
               </div>
             )}
           {wordReview&&<div class="le-writing-hint lr-word-review" aria-label="冻结写作词数">{wordReview}</div>}

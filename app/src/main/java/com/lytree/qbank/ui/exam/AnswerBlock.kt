@@ -70,7 +70,10 @@ object AnswerBlock {
             setColor(android.graphics.Color.TRANSPARENT)
         }
         bindStats(b, stats, night)
-        val numeric = NumericRuleReview.describe(q, savedResult?.verifiedFrozenNumericSpec == true)
+        // Present only the same locally verified frozen answer, never a caller's current-bank q.
+        val frozen=savedResult?.takeIf { it.verifiedFrozenQuestion && it.question.id==q.id && it.userAnswer==userAnswer }
+        val numeric = frozen?.question?.let { NumericRuleReview.describe(it,true) }
+        frozen?.let{ TranslationSentences.concordance(it.question,it.userAnswer) }?.let{ b.summary.tvMineValue.text=it }
         b.tvNumericReview.text = numeric.orEmpty()
         b.tvNumericReview.visibility = if (numeric == null) View.GONE else View.VISIBLE
         b.tvNumericReview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * fontScale)

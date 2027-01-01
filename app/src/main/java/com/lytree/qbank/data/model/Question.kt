@@ -284,7 +284,7 @@ data class AnswerResult(
     val serverRev: Int = 0,
     val position: Int = 0,
     /** Transient local provenance: only true for a completed local record with a real frozen question row. */
-    val verifiedFrozenNumericSpec: Boolean = false,
+    val verifiedFrozenQuestion: Boolean = false,
 ) {
     /** 状态：right/partial/wrong/blank/pending_key/pending_review。 */
     val status: String
