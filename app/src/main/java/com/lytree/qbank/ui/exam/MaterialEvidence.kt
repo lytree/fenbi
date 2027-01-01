@@ -29,4 +29,3 @@ internal object MaterialEvidence {
     }
     private fun splits(text:String,at:Int)=at>0&&at<text.length&&Character.isHighSurrogate(text[at-1])&&Character.isLowSurrogate(text[at])
 }
-

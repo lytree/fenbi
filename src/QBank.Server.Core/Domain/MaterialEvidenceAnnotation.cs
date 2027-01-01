@@ -42,4 +42,3 @@ public static class MaterialEvidenceAnnotation
     }
     private static bool SplitsSurrogate(string value,int index)=>index>0&&index<value.Length&&char.IsHighSurrogate(value[index-1])&&char.IsLowSurrogate(value[index]);
 }
-
