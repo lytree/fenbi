@@ -1,3 +1,4 @@
+import {clozeChoices} from './cloze-choices'
 import { translationSentences } from './translation-sentences'
 /**
  * 结构化作答 / 评分规格的解析与校验。
@@ -340,6 +341,7 @@ export function responseSpecIssues(
   if (obj.gridPaper !== undefined && typeof obj.gridPaper !== 'boolean') {
     addIssue(out, 'error', 'gridPaper 必须是布尔值')
   }
+  if(obj.clozeChoices!==undefined&&!clozeChoices(obj,{type:q.type,stem:q.stem??'',material:q.material??''}))addIssue(out,'error','完形候选需明确编号原文、顺序唯一空 ID、每空有效选项；不得从标准答案推断')
   if (obj.cloze !== undefined && typeof obj.cloze !== 'boolean') {
     addIssue(out, 'error', 'cloze 必须是布尔值')
   }

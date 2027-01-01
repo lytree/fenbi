@@ -782,6 +782,13 @@ object QuestionCardBinder {
             raw.isBlank() -> List(count) { "" }
             else -> raw.split('|', '；', ';', '\n').map { it.trim() }
         }.let { it + List((count - it.size).coerceAtLeast(0)) { "" } }.take(count)
+        val projection=ClozePassage.project(q)
+        if(!revealNow&&!readOnly&&projection!=null&&ClozePassage.compatible(projection,values)){
+            val view=ClozeChoiceView(ctx,projection,values,night,fontScale,{readOnly||cb.structuredLocked?.invoke()==true}){parts->
+                if(!readOnly&&cb.structuredLocked?.invoke()!=true){answers[q.id]=if(parts.all{it.isBlank()})"" else parts.joinToString("||");(cb.onTextAnswerChanged?:cb.onAnswerChanged)(q)}
+            }
+            val pad=ctx.resources.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start);view.setPadding(pad,0,pad,0);b.optionsBox.addView(view);return
+        }
         val correctness = if (revealNow) Judge.fillBlankCorrectness(q, raw, answerState) else emptyList()
         val inputColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_body)
         val hintColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_hint)

@@ -907,6 +907,7 @@ class ExamActivity : AppCompatActivity() {
         markAnswerMutation(q)
         // 无论是否自动翻页，都先沿既有 FIFO 路径即时保存题级草稿及记录进度。
         syncLiveRecord()
+        if(com.lytree.qbank.ui.exam.ClozePassage.isMarked(q))return
         val next = ExamAutoAdvance.target(
             q.type, previous, answer, answeredPos, questions.size,
             enabled = autoNext, split = splitMode,

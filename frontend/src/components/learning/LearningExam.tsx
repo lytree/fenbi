@@ -1,3 +1,6 @@
+import {clozeChoices,compatibleClozeValues} from '../../shared/domain/cloze-choices'
+import {fillResponseBlanks} from '../../features/exam/exam'
+import ClozeChoiceControl from '../exam/ClozeChoiceControl'
 import TranslationSentenceControl, {canTranslateBySentence} from '../exam/TranslationSentenceControl'
 import { LearnerGlyph, LearnerIconLabel } from './LearnerIcon'
 import {webState} from '../../shared/api/web-state'
@@ -353,7 +356,7 @@ export default defineComponent({
     }
 
     const pickOption = (q: Question, key: string) => {
-      if (editsLocked()||exam.submitted || exam.confirmed[q._uid]) return
+      if (editsLocked()||exam.submitted || (!isClozeQuestion(q)&&exam.confirmed[q._uid])) return
       const r = responseOf(q)
       if (q.type === 'multi' || q.type === 'uncertain') {
         const keys = new Set(r.text.split(',').filter(Boolean))
@@ -647,7 +650,7 @@ export default defineComponent({
 
     const AnswerInput = ({ q }: { q: Question }) => {
       const r = responseOf(q)
-      const locked = editsLocked()||pacePaused.value||exam.submitted || !!exam.confirmed[q._uid]
+      const locked = editsLocked()||pacePaused.value||exam.submitted || (!isClozeQuestion(q)&&!!exam.confirmed[q._uid])
       if (hasChoiceOptions(q.type)) {
         const selected = new Set(r.text.split(',').filter(Boolean))
         const multi = q.type === 'multi' || q.type === 'uncertain'
@@ -676,6 +679,8 @@ export default defineComponent({
       if (q.type === 'fill') {
         const count = expectedBlankCount(q)
         const spec = responseSpec(q)
+        const projection=clozeChoices(spec,q),values=fillResponseBlanks(r)
+        if(projection&&compatibleClozeValues(projection,values)&&!exam.submitted)return <ClozeChoiceControl key={q._uid} projection={projection} values={values} locked={locked} onPick={(i,value)=>{if(editsLocked()||exam.submitted||pacePaused.value)return;r.blanks=values.slice();setBlank(q,i,value)}}/>
         if (isLongTextKind(spec.kind)) {
           return longTextBlock(q, r.blanks[0] ?? r.text, (value) => setBlank(q, 0, value), locked, {
             ariaLabel: '长文填空',
@@ -767,7 +772,7 @@ export default defineComponent({
 
     const ScratchPad = ({ q }: { q: Question }) => {
       const r = responseOf(q)
-      const locked = editsLocked() || pacePaused.value || exam.submitted || !!exam.confirmed[q._uid]
+      const locked = editsLocked() || pacePaused.value || exam.submitted || (!isClozeQuestion(q)&&!!exam.confirmed[q._uid])
       return (
         <div class="le-scratch">
           <div class="le-scratch-head">

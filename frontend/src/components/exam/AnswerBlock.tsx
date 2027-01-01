@@ -1,3 +1,6 @@
+import {clozeChoices,compatibleClozeValues} from '../../shared/domain/cloze-choices'
+import {fillResponseBlanks} from '../../features/exam/exam'
+import ClozeChoiceControl from './ClozeChoiceControl'
 import TranslationSentenceControl, {canTranslateBySentence} from './TranslationSentenceControl'
 import { ref } from 'vue'
 import { clozeStatusText, exam, expectedBlankCount, isClozeQuestion, matchItems, gapScratchFor, updateGapScratch, fillAnswerText, responseSpec, type ExamResponse } from '../../features/exam/exam'
@@ -190,6 +193,8 @@ export function useAnswerBlock(
     const r = responseOf(q)
     const count = expectedBlankCount(q)
     const spec = responseSpec(q)
+    const projection=clozeChoices(spec,q),values=fillResponseBlanks(r)
+    if(projection&&compatibleClozeValues(projection,values)&&!exam.submitted)return <ClozeChoiceControl key={q._uid} projection={projection} values={values} locked={locked(q)} onPick={(i,value)=>{if(!locked(q)){r.blanks=values.slice();while(r.blanks.length<projection.blanks.length)r.blanks.push('');setBlank(q,i,value)}}}/>
     const numeric = spec.kind === 'number' || !!spec.number
     if (isLongTextKind(spec.kind)) {
       const current = r.blanks[0] ?? r.text

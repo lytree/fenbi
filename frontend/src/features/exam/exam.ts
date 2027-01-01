@@ -261,6 +261,7 @@ export type ClozeProgress = 'unanswered' | 'partial' | 'complete'
 
 /** 完形进度：未答 / 部分完成 / 全部完成（按标准空数判定）。 */
 export function clozeProgress(q: Question, resp: ExamResponse): ClozeProgress {
+  if(q.type!=='fill')return resp.text.trim()?'complete':'unanswered'
   const blanks = fillResponseBlanks(resp)
   const total = Math.max(1, expectedBlankCount(q))
   const filled = blanks.slice(0, total).filter((x) => x.trim()).length
@@ -270,8 +271,8 @@ export function clozeProgress(q: Question, resp: ExamResponse): ClozeProgress {
 
 /** 完形状态文案；所有空格填完也只在整卷交卷后判分与展示答案。 */
 export function clozeStatusText(q: Question, resp: ExamResponse): string {
-  const blanks = fillResponseBlanks(resp)
-  const total = Math.max(1, expectedBlankCount(q))
+  const blanks = q.type==='fill'?fillResponseBlanks(resp):[resp.text]
+  const total = q.type==='fill'?Math.max(1, expectedBlankCount(q)):1
   const filled = blanks.slice(0, total).filter((x) => x.trim()).length
   const label = filled <= 0 ? '未答' : filled >= total ? '全部完成' : '部分完成'
   return `完形填空：${label}（${filled}/${total} 空）· 整卷交卷后统一判分`
@@ -521,7 +522,7 @@ function isImmediateReveal(): boolean {
 
 /** 即时模式里只有单选 / 判断在点选项后自动判；批量模式整组统一确认。 */
 export function isAutoJudgedChoice(q: Question): boolean {
-  return isImmediateReveal() && (q.type === 'single' || q.type === 'truefalse')
+  return !isClozeQuestion(q) && isImmediateReveal() && (q.type === 'single' || q.type === 'truefalse')
 }
 
 /** 本次练习仍可见的题；斩题只从这里移除，原始题目与历史记录保持不变。 */
@@ -612,6 +613,7 @@ function judgeCurrentQuestion(q: Question): ExamResult | null {
 
 /** 练习/复习的「确认本题」：确认后才揭示答案，并单独判这一题。 */
 export function confirmQuestion(q: Question): ExamResult | null {
+  if(isClozeQuestion(q)&&!exam.submitted)return null
   if (!needsQuestionConfirmation(q)) return exam.confirmedResults[q._uid] ?? null
   exam.confirmed[q._uid] = true
   return judgeCurrentQuestion(q)
@@ -619,6 +621,7 @@ export function confirmQuestion(q: Question): ExamResult | null {
 
 /** 单选 / 判断点选项后的即时判题；同一题只判一次，也不允许判后改选。 */
 export function judgeChoiceImmediately(q: Question): ExamResult | null {
+  if(isClozeQuestion(q)&&!exam.submitted)return null
   if (!isAutoJudgedChoice(q) || exam.confirmed[q._uid]) {
     return exam.confirmedResults[q._uid] ?? null
   }

@@ -373,6 +373,7 @@ export default defineComponent({
                     {checkbox(spec.cloze === true, (checked) => patch({
                       cloze: checked ? true : undefined,
                     }), '完形填空（保留完形标识：整卷交卷前可修改，不出分、不揭示答案）')}
+                    {spec.cloze===true&&<label class="spec-field"><span>完形候选（可选，每行 空ID|选项ID:文字|选项ID:文字；原文须明确[1]、[2]等编号）</span><textarea class="field small" rows={4} aria-label="完形逐空候选配置" placeholder="b1|a:opens|b:opened" value={Array.isArray(spec.clozeChoices)?spec.clozeChoices.map(row=>{const r=specObject(row);return [r?.blankId??'',...(Array.isArray(r?.options)?r.options.map(o=>{const v=specObject(o);return (v?.id??'')+':'+(v?.text??'')}):[])].join('|')}).join('\n'):''} onChange={e=>{const raw=(e.target as HTMLTextAreaElement).value;patch({clozeChoices:raw.trim()?raw.split(/\r?\n/).map(line=>{const [blankId,...opts]=line.split('|');return {blankId,options:opts.map(x=>{const i=x.indexOf(':');return i<0?{id:x,text:''}:{id:x.slice(0,i),text:x.slice(i+1)}})}}):undefined})}}/></label>}
                   </div>
                 </div>
               )
