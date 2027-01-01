@@ -88,19 +88,21 @@ try{
   const rr=await fetch(base+'/v1/client/records/'+encodeURIComponent(record),{headers:{Authorization:'Bearer '+auth.accessToken}});assert(rr.ok);const data=await rr.json()
   const answers=data.answers||data.record?.answers;assert.equal(answers?.length,group.length,'record count '+label)
   const checked=group.map(q=>{const row=answers.find(a=>a.questionGid==='subject-'+q.id||a.gid==='subject-'+q.id);assert(row,'missing actual answer '+q.id);assert((row.userAnswer||row.answerStateJson||'').length>0,'answer missing '+q.id);assert.equal(Boolean(row.pendingReview),q.type==='subjective','pending review '+q.id);if(q.type!=='subjective')assert.equal(Boolean(row.correct),true,'objective grade '+q.id+JSON.stringify({answer:row.userAnswer,earned:row.earned,full:row.full}));return {id:q.id,questionGid:row.questionGid||row.gid,answer:row.userAnswer,earned:row.earned,pendingReview:row.pendingReview,correct:row.correct}})
-  // Visit each actual report position (not a component mock) and capture read-only comparison.
+  // Record the actual server result separately before the review pass. Use next in the real
+  // report instead of 25 full reloads (which can exceed the application's auth/read limit).
+  const reviewRows=[];results.push({profile:pr.profile,record,answerRows,checked,reviewRows});
+  fs.writeFileSync(path.join(out,'results.partial.json'),JSON.stringify({results,errors,screens},null,2))
   for(let i=0;i<group.length;i++){
-   const q=group[i];await c('Page.navigate',{url:base+'/client/?view=report&record='+encodeURIComponent(record)+'&q='+(i+1)})
+   const q=group[i];if(i>0){assert(await ev('(()=>{const b=Array.from(document.querySelectorAll("button[aria-label=\\"下一题\\"]")).find(x=>!x.disabled);if(!b)return false;b.click();return true})()'),'actual next report question '+q.id)}
    const reviewRow=`Array.from(document.querySelectorAll("article.lr-question")).find(a=>a.textContent.includes(${JSON.stringify('【'+q.id+'】')}))`
    await until(`!!(${reviewRow})&&(${reviewRow}).getAttribute("aria-current")==="step"&&!!(${reviewRow}).querySelector(".lr-comparison")`,'real current review '+q.id)
    assert(await ev(`(()=>{const a=${reviewRow};a.scrollIntoView({block:'start'});return !!a.querySelector('.lr-comparison')})()`),'review exact row '+q.id)
    await sleep(180)
-   await shot(q.id+'-review')
+   await shot(q.id+'-review');reviewRows.push(q.id)
   }
-  results.push({profile:pr.profile,record,answerRows,checked})
   fs.writeFileSync(path.join(out,'results.partial.json'),JSON.stringify({results,errors,screens},null,2))
  }
- assert.equal(results.flatMap(x=>x.checked).length,25);assert.deepEqual(errors,[])
+ assert.equal(results.flatMap(x=>x.checked).length,25);assert.equal(results.flatMap(x=>x.reviewRows).length,25);assert.deepEqual(errors,[])
  const external=network.filter(u=>/^https?:/.test(u)&&!u.startsWith(base));assert.equal(external.length,0)
  fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({engine:await ev('navigator.userAgent'),results,errors,screens,external:0},null,2))
  console.log('REAL_'+tag.toUpperCase()+'_COMMON_25_PASS')
