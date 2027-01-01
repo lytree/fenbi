@@ -6,11 +6,14 @@ import {webState,backendStorage,flushWebState} from '../../shared/api/web-state'
  * 避免 5MB 配额被长文撑爆。存储不可用/配额不足时抛错，由界面明确提示导出。
  */
 import type { ExamResponse } from './exam'
+import type {GapScratch} from './seven-gaps'
+import {loadServerSession} from '../../shared/api/server-api'
 import type { Question } from '../../types'
 
 const DB_NAME = 'qbank-exam'
-const DB_VERSION = 1
+const DB_VERSION = 2
 const STORE = 'drafts'
+const GAP_STORE='gap-scratch'
 const POINTER_PREFIX = 'qbank.exam.last.'
 
 export interface DraftQuestionIdentity {
@@ -25,6 +28,8 @@ export interface ExamDraft {
   title: string
   startedAt: number
   answers: Record<number, ExamResponse>
+  /** Local-only reading/elimination hints, never part of answer payload. */
+  gapDrafts?: Record<string,GapScratch>
   position: number
   updatedAt: number
   /** 题集与本地 uid 的对应关系；新草稿用于防止重载后答案串题。 */
@@ -86,6 +91,7 @@ function openDb(): Promise<IDBDatabase> {
     req.onupgradeneeded = () => {
       const db = req.result
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'sessionId' })
+      if(!db.objectStoreNames.contains(GAP_STORE))db.createObjectStore(GAP_STORE,{keyPath:'sessionId'})
     }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error ?? new Error('打开 IndexedDB 失败'))
@@ -96,11 +102,18 @@ function openDb(): Promise<IDBDatabase> {
 const paceLeases=new Map<string,{paceWriterId:string;paceTakeoverVersion:number}>()
 export function setExamPaceLease(sessionId:string,writerId:string,version:number){paceLeases.set(sessionId,{paceWriterId:writerId,paceTakeoverVersion:version})}
 export function examPaceLease(sessionId:string){return paceLeases.get(sessionId)}
+type GapOnly={sessionId:string;paperGid:string;sheetKey:string;gapDrafts:NonNullable<ExamDraft['gapDrafts']>}
+function gapLocalKey(sessionId:string){const owner=loadServerSession();if(!owner?.baseUrl||!owner.accountId)throw new Error('无法确认排除草稿所属账号');return JSON.stringify([owner.baseUrl,owner.accountId,sessionId])}
+async function saveGapOnly(draft:ExamDraft){const db=await openDb();try{await new Promise<void>((resolve,reject)=>{const tx=db.transaction(GAP_STORE,'readwrite'),store=tx.objectStore(GAP_STORE);if(draft.gapDrafts&&Object.keys(draft.gapDrafts).length)store.put({sessionId:gapLocalKey(draft.sessionId),paperGid:draft.paperGid,sheetKey:draft.sheetKey,gapDrafts:draft.gapDrafts} as GapOnly);else store.delete(gapLocalKey(draft.sessionId));tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}finally{db.close()}}
+async function readGapOnly(sessionId:string):Promise<GapOnly|null>{const db=await openDb();try{return await new Promise((resolve,reject)=>{const r=db.transaction(GAP_STORE,'readonly').objectStore(GAP_STORE).get(gapLocalKey(sessionId));r.onsuccess=()=>resolve(r.result??null);r.onerror=()=>reject(r.error)})}finally{db.close()}}
 export async function saveDraft(draft: ExamDraft): Promise<void> {
   const lease=examPaceLease(draft.sessionId)
   if(lease)draft={...draft,...lease}
   if(backendStorage()){
-    webState.setItem('exam:'+draft.sessionId,JSON.stringify(draft))
+    // The desktop/strict backend mirrors exam drafts; never send elimination hints to that store.
+    if(draft.gapDrafts&&Object.keys(draft.gapDrafts).length)await saveGapOnly(draft)
+    const {gapDrafts:_,...answerDraft}=draft
+    webState.setItem('exam:'+draft.sessionId,JSON.stringify(answerDraft))
     return flushWebState('exam:'+draft.sessionId)
   }
   const db = await openDb()
@@ -116,7 +129,7 @@ export async function saveDraft(draft: ExamDraft): Promise<void> {
 
 export async function loadDraft(sessionId: string): Promise<ExamDraft | null> {
   if (!sessionId) return null
-  if(backendStorage())return JSON.parse(webState.getItem('exam:'+sessionId)||'null')
+  if(backendStorage()){const draft=JSON.parse(webState.getItem('exam:'+sessionId)||'null') as ExamDraft|null;if(!draft)return null;delete draft.gapDrafts;const local=await readGapOnly(sessionId).catch(()=>null);if(local&&local.paperGid===draft.paperGid&&local.sheetKey===draft.sheetKey)draft.gapDrafts=local.gapDrafts;return draft}
   const db = await openDb()
   return new Promise<ExamDraft | null>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readonly')
@@ -128,7 +141,7 @@ export async function loadDraft(sessionId: string): Promise<ExamDraft | null> {
 
 export async function deleteDraft(sessionId: string): Promise<void> {
   if (!sessionId) return
-  if(backendStorage()){webState.removeItem('exam:'+sessionId);return flushWebState('exam:'+sessionId)}
+  if(backendStorage()){webState.removeItem('exam:'+sessionId);await saveGapOnly({sessionId,paperGid:'',sheetKey:'',gapDrafts:{}} as ExamDraft).catch(()=>undefined);return flushWebState('exam:'+sessionId)}
   const db = await openDb()
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite')

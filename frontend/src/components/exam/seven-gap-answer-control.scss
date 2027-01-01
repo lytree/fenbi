@@ -1,0 +1,14 @@
+.seven-gap-control{display:grid;gap:8px;min-width:0;margin-top:12px}
+.gap-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--text)}
+.gap-heading>span,.gap-option-text small{font-size:13px;color:var(--text-tertiary)}
+.gap-reading-modes,.gap-nav{display:flex;gap:6px;flex-wrap:wrap}
+.gap-nav button,.gap-reading-modes button,.gap-actions button{min-height:44px}
+.gap-nav button[aria-pressed=true],.gap-reading-modes button[aria-pressed=true],.gap-owned{border-color:var(--primary-active);color:var(--primary-active)}
+.gap-reading,.gap-candidate{border:1px solid var(--border);border-radius:var(--radius);padding:10px;min-width:0}
+.gap-reading p{margin:0 0 6px;color:var(--text)}
+.gap-candidates{display:grid;gap:6px}
+.gap-candidate{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gap-letter{flex:none;color:var(--primary-active);font-weight:600}
+.gap-option-text{display:grid;gap:3px;flex:1;min-width:100px;overflow-wrap:anywhere}
+.gap-actions{display:flex;gap:4px}
+.gap-excluded .gap-option-text>span{text-decoration:line-through;color:var(--text-tertiary)}

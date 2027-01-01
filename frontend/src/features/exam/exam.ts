@@ -1,4 +1,5 @@
 import {webState} from '../../shared/api/web-state'
+import {authoredMatch,sevenGapProjection,validGapScratch,type GapScratch} from './seven-gaps'
 /**
  * Web 端在线练习：作答状态、判分与记录生成。
  *
@@ -140,6 +141,7 @@ export const exam = reactive({
   lastDraftPush: 0,
   questions: [] as Question[],
   answers: {} as Record<number, ExamResponse>,
+  gapDrafts: {} as Record<string,GapScratch>,
   /** 卷级字数口径与硬上限；题目显式声明优先，缺省含标点、不硬截断。 */
   paperTextConfig: { ...DEFAULT_PAPER_TEXT_CONFIG } as PaperTextConfig,
   /** 当前卷型（GENERAL/ENGLISH/...），用于英语专门输入等卷型默认体验。 */
@@ -186,18 +188,8 @@ export function expectedBlankCount(q: Question): number {
   return blanks > 0 ? blanks : 1
 }
 
-/** 配对左项 / 右项：优先读规格，旧数据从标答的 `左=右` 反推。 */
-export function matchItems(q: Question): { lefts: { id: string; text: string }[]; rights: { id: string; text: string }[] } {
-  const spec = responseSpec(q)
-  let lefts = specItems(spec.lefts)
-  let rights = specItems(spec.rights)
-  if (!lefts.length || !rights.length) {
-    const pairs = Object.entries(expectedPairs(q.answer))
-    if (!lefts.length) lefts = pairs.map(([id]) => ({ id, text: id }))
-    if (!rights.length) rights = pairs.map(([, id]) => ({ id, text: id }))
-  }
-  return { lefts, rights }
-}
+/** Only explicit authored pairs; do not infer candidates from standard answers. */
+export function matchItems(q:Question){return authoredMatch(q)}
 
 /** Only explicit stable authored candidates, never infer options/order from the reference answer. */
 export function orderItems(q: Question): { id: string; text: string }[] {
@@ -321,7 +313,7 @@ export function startExam(
   exam.paperTextConfig = paperTextConfigFrom(sheet?.configJson ?? sheet?.config)
   exam.paperTools = paperToolsFrom(sheet?.configJson ?? sheet?.config)
   exam.paperProfile = String((sheet as { profile?: string } | null)?.profile ?? '')
-  exam.answers = {}
+  exam.answers = {}; exam.gapDrafts = {}
   exam.confirmed = {}
   exam.confirmedResults = {}
   exam.excludedUids = []
@@ -511,7 +503,7 @@ export function closeExam(discardDraft = true): void {
   exam.open = false
   exam.submitted = false
   exam.questions = []
-  exam.answers = {}
+  exam.answers = {}; exam.gapDrafts = {}
   exam.paperTextConfig = { ...DEFAULT_PAPER_TEXT_CONFIG }
   exam.paperTools = { ...DEFAULT_PAPER_TOOLS }
   exam.paperProfile = ''
@@ -680,6 +672,9 @@ export function currentExamElapsedSec(now = Date.now()): number {
   return Math.max(0, exam.elapsedSec + Math.round((now - activeStart) / 1000))
 }
 
+export function gapScratchFor(q:Question):GapScratch|undefined{const proj=sevenGapProjection(q);const gid=questionGidOf(q);if(!proj||!gid)return undefined;return validGapScratch(proj,exam.gapDrafts[gid])}
+export function updateGapScratch(q:Question,value:GapScratch){const proj=sevenGapProjection(q);const gid=questionGidOf(q);if(proj&&gid&&!exam.submitted)exam.gapDrafts={...exam.gapDrafts,[gid]:validGapScratch(proj,value)}}
+export function restoreGapScratch(draft:ExamDraft){exam.gapDrafts={};if(draft.sessionId!==exam.sessionId||draft.paperGid!==exam.paperGid||draft.sheetKey!==exam.sheetKey||!draft.questionIdentities?.length)return;for(const q of exam.questions){const gid=questionGidOf(q),proj=sevenGapProjection(q);if(gid&&proj&&draft.questionIdentities.some(x=>x.uid===q._uid&&x.gid===gid)&&draft.gapDrafts?.[gid]?.fingerprint===proj.fingerprint)exam.gapDrafts[gid]=validGapScratch(proj,draft.gapDrafts[gid])}}
 export function draftSnapshot(): ExamDraft {
   return {
     sessionId: exam.sessionId,
@@ -688,6 +683,7 @@ export function draftSnapshot(): ExamDraft {
     title: exam.title,
     startedAt: exam.startedAt,
     answers: JSON.parse(JSON.stringify(exam.answers)) as Record<number, ExamResponse>,
+    gapDrafts: JSON.parse(JSON.stringify(exam.gapDrafts)),
     position: exam.position,
     updatedAt: Date.now(),
     questions: JSON.parse(JSON.stringify(exam.questions)),
@@ -842,6 +838,7 @@ export async function restoreExamDraft(): Promise<boolean> {
       const saved = draft.answers[q._uid]
       if (saved) exam.answers[q._uid] = saved
     }
+    restoreGapScratch(draft)
     exam.position = draft.position
     exam.startedAt = draft.startedAt || exam.startedAt
     return true

@@ -91,6 +91,9 @@ object QuestionCardBinder {
         val onTextAnswerChanged: ((Question) -> Unit)? = null,
         /** 配对/排序直接提交结构化 payload，避免再从字符串猜测。 */
         val onStructuredAnswerChanged: ((Question, Any, String) -> Unit)? = null,
+        val structuredLocked:(()->Boolean)?=null,
+        val gapScratchProvider:((Question)->com.lytree.qbank.engine.SevenGapScratch?)?=null,
+        val onGapScratch:((Question,com.lytree.qbank.engine.SevenGapScratch)->Unit)?=null,
         /** 全屏写作；为空时题卡仍显示按钮，但只展开/收起题内编辑区。 */
         val onFullScreenWrite: ((Question, String) -> Unit)? = null,
         /** 卷级字数/硬上限配置；题目 response 中显式字段优先。 */
@@ -426,7 +429,8 @@ object QuestionCardBinder {
             buildFillAnswerInputs(b, q, answers, answerState, fontScale, cb, night, revealNow, readOnly)
         } else if (q.type == QuestionType.MATCH || q.type == QuestionType.ORDER) {
             val structured = StructuredAnswerView(ctx, night, fontScale).apply {
-                onCommit = { payload, summary ->
+                onCommit = commit@{ payload, summary ->
+                    if(readOnly||cb.structuredLocked?.invoke()==true)return@commit
                     answers[q.id] = summary
                     if (cb.onStructuredAnswerChanged != null) {
                         cb.onStructuredAnswerChanged.invoke(q, payload, summary)
@@ -434,7 +438,9 @@ object QuestionCardBinder {
                         cb.onTextAnswerChanged?.invoke(q) ?: cb.onAnswerChanged(q)
                     }
                 }
-                bind(q, answerState, answers[q.id].orEmpty(), readOnly)
+                val locked=readOnly||cb.structuredLocked?.invoke()==true
+                onGapScratch={scratch->if(!locked)cb.onGapScratch?.invoke(q,scratch)}
+                bind(q, answerState, answers[q.id].orEmpty(), locked,if(locked)null else cb.gapScratchProvider?.invoke(q))
             }
             b.optionsBox.addView(structured)
         } else {

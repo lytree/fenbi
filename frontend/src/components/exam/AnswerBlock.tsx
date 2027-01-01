@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { clozeStatusText, exam, expectedBlankCount, isClozeQuestion, matchItems, fillAnswerText, responseSpec, type ExamResponse } from '../../features/exam/exam'
+import { clozeStatusText, exam, expectedBlankCount, isClozeQuestion, matchItems, gapScratchFor, updateGapScratch, fillAnswerText, responseSpec, type ExamResponse } from '../../features/exam/exam'
 import { renderInline } from '../../shared/render/markdown'
 import { toast } from '../../features/editor/paper-store'
 import type { Question } from '../../types'
@@ -14,6 +14,7 @@ import { numberInputPlaceholder } from '../../shared/domain/numberInput'
 import { isLongTextKind } from '../../shared/domain/spec'
 import GridPaperTextarea from './GridPaperTextarea'
 import OrderAnswerControl from './OrderAnswerControl'
+import SevenGapAnswerControl from './SevenGapAnswerControl'
 
 const isMulti = (t: string): boolean => t === 'multi' || t === 'uncertain'
 
@@ -271,6 +272,7 @@ export function useAnswerBlock(
   }
 
   const MatchBlock = ({ q }: { q: Question }) => {
+    const scratch=gapScratchFor(q);if(scratch&&!locked(q))return <SevenGapAnswerControl question={q} response={responseOf(q)} scratch={scratch} locked={locked(q)} onScratch={v=>updateGapScratch(q,v)}/>
     const r = responseOf(q)
     const items = matchItems(q)
     if (!items.lefts.length || !items.rights.length) {
@@ -278,9 +280,9 @@ export function useAnswerBlock(
         <textarea
           class="exam-textarea"
           rows={4}
-          value={r.text}
+          value={r.text||Object.entries(r.pairs).map(([l,v])=>l+"="+v).join(";")} disabled={locked(q)} aria-label="配对文字作答"
           placeholder="每行一组：左项=右项"
-          onInput={(e) => { r.text = (e.target as HTMLTextAreaElement).value }}
+          onInput={(e) => { if(!locked(q)){r.pairs={};r.text = (e.target as HTMLTextAreaElement).value} }}
         ></textarea>
       )
     }

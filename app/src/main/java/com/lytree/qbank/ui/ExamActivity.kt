@@ -171,6 +171,9 @@ class ExamActivity : AppCompatActivity() {
     private val answers = HashMap<Long, String>()
     /** 与 [answers] 同题对应的结构状态；updatedAt 用于阻止旧快照覆盖新输入。 */
     private val answerStates = HashMap<Long, AnswerState>()
+    private val gapScratchMemory=HashMap<String,com.lytree.qbank.engine.SevenGapScratch>()
+    private fun gapScratch(q:Question):com.lytree.qbank.engine.SevenGapScratch?{if(reciteMode||submitted)return null;val p=com.lytree.qbank.engine.SevenGapProjection.from(q)?:return null;val key=com.lytree.qbank.engine.SevenGapProjection.identity(sessionKey,recordId.toString(),q.gid,q.id.toString(),p.fingerprint);return gapScratchMemory[key]?:com.lytree.qbank.engine.SevenGapScratchStore(this,sessionKey,recordId).load(q,p)?.also{gapScratchMemory[key]=it}}
+    private fun setGapScratch(q:Question,value:com.lytree.qbank.engine.SevenGapScratch){if(reciteMode||submitted||submitting)return;val p=com.lytree.qbank.engine.SevenGapProjection.from(q)?:return;val key=com.lytree.qbank.engine.SevenGapProjection.identity(sessionKey,recordId.toString(),q.gid,q.id.toString(),p.fingerprint);val v=value.verified(p);gapScratchMemory[key]=v;try{com.lytree.qbank.engine.SevenGapScratchStore(this,sessionKey,recordId).save(q,p,v)}catch(e:Exception){Toast.makeText(this,"排除草稿未保存",Toast.LENGTH_SHORT).show()}}
     private val marked = HashSet<Long>()
     private val favorites = HashSet<Long>()
     /** 缺答案引导后，导入/补录成功只自动继续这一次交卷。 */
@@ -783,6 +786,7 @@ class ExamActivity : AppCompatActivity() {
             onAnswerChanged = { q -> onAnswered(q) },
             onTextAnswerChanged = { q -> onTextAnswered(q) },
             onStructuredAnswerChanged = { q, payload, summary -> onStructuredAnswered(q, payload, summary) },
+            structuredLocked={submitted||submitting||reciteMode},gapScratchProvider=::gapScratch,onGapScratch=::setGapScratch,
             onFullScreenWrite = { q, text -> launchFullScreenWriting(q, text) },
             paperTextConfig = paperTextConfig,
             onMaterialExpand = { q -> showMaterialPopup(q) },
@@ -838,6 +842,7 @@ class ExamActivity : AppCompatActivity() {
             onAnswerChanged = { q -> onAnswered(q) },
             onTextAnswerChanged = { q -> onTextAnswered(q) },
             onStructuredAnswerChanged = { q, payload, summary -> onStructuredAnswered(q, payload, summary) },
+            structuredLocked={submitted||submitting||reciteMode},gapScratchProvider=::gapScratch,onGapScratch=::setGapScratch,
             onFullScreenWrite = { q, text -> launchFullScreenWriting(q, text) },
             paperTextConfig = paperTextConfig,
             onMaterialExpand = { q -> showMaterialPopup(q) },
@@ -1407,6 +1412,7 @@ class ExamActivity : AppCompatActivity() {
                 // The split question pane is for reading/answering, not the whole-paper submit footer.
                 onTextAnswerChanged = { qq -> onTextAnswered(qq) },
                 onStructuredAnswerChanged = { qq, payload, summary -> onStructuredAnswered(qq, payload, summary) },
+                structuredLocked={submitted||submitting||reciteMode},gapScratchProvider=::gapScratch,onGapScratch=::setGapScratch,
                 onFullScreenWrite = { qq, text -> launchFullScreenWriting(qq, text) },
                 paperTextConfig = paperTextConfig
             ),
@@ -2002,7 +2008,7 @@ class ExamActivity : AppCompatActivity() {
 
     /** 配对/排序每次点按都是完整结构变更，直接保存 Map/List，避免从摘要反解。 */
     private fun onStructuredAnswered(q: Question, payload: Any, summary: String) {
-        if (reciteMode) return
+        if (reciteMode||submitted||submitting) return
         questions.indexOfFirst { it.id == q.id }.takeIf { it >= 0 }?.let { currentPos = it }
         val kind = if (q.type == QuestionType.MATCH) AnswerState.KIND_MATCH else AnswerState.KIND_ORDER
         answerStates[q.id] = AnswerState(
@@ -3088,6 +3094,7 @@ class ExamActivity : AppCompatActivity() {
     }
 
     private fun onSubmissionSaved(rid: Long) {
+        com.lytree.qbank.engine.SevenGapScratchStore(this,sessionKey,recordId).clear();gapScratchMemory.clear()
         paceController?.finished()
         if(paceController!=null)com.lytree.qbank.data.cloud.RecordSyncCoordinator.request(this)
         submitting = false

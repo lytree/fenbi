@@ -7,7 +7,7 @@ import type { PropType, VNode } from 'vue'
 import {
   activeExamQuestions, autoNext, canShowAnswer, clozeStatusText, confirmQuestion, currentExamElapsedSec, exam,
   expectedBlankCount, isAnswered as isTextAnswered, isAutoJudgedChoice, isClozeQuestion, judgeChoiceImmediately, markExamPosition,
-  matchItems, needsQuestionConfirmation, fillAnswerText, persistExamDraft, responseOf, responseSpec,
+  matchItems, gapScratchFor, updateGapScratch, needsQuestionConfirmation, fillAnswerText, persistExamDraft, responseOf, responseSpec,
   setAutoNext,
 } from '../../features/exam/exam'
 import type { Question } from '../../types'
@@ -24,6 +24,7 @@ import {
 import { numberInputPlaceholder } from '../../shared/domain/numberInput'
 import GridPaperTextarea from '../exam/GridPaperTextarea'
 import OrderAnswerControl from '../exam/OrderAnswerControl'
+import SevenGapAnswerControl from '../exam/SevenGapAnswerControl'
 import { renderInline, renderMaterial, renderStem } from '../../shared/render/markdown'
 import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml, questionLabel, hasChoiceOptions } from '../../shared/render/qview'
 import { api } from '../../shared/api/api'
@@ -725,11 +726,12 @@ export default defineComponent({
         )
       }
       if (q.type === 'match') {
+        const scratch=gapScratchFor(q);if(scratch&&!locked)return <SevenGapAnswerControl question={q} response={r} scratch={scratch} locked={locked} onScratch={v=>{updateGapScratch(q,v);scheduleSave()}} onAnswer={()=>void saveNow()}/>
         const items = matchItems(q)
         if (!items.lefts.length || !items.rights.length) {
-          return <textarea class="le-textarea" rows={5} value={r.text} disabled={locked}
+          return <textarea class="le-textarea" aria-label="配对文字作答" rows={5} value={r.text||Object.entries(r.pairs).map(([l,v])=>l+"="+v).join(";")} disabled={locked}
             placeholder="每行输入一组：左项=右项"
-            onInput={(e) => { r.text = (e.target as HTMLTextAreaElement).value; scheduleSave() }} onBlur={() => void saveNow()} />
+            onInput={(e) => { r.pairs={};r.text = (e.target as HTMLTextAreaElement).value; scheduleSave() }} onBlur={() => void saveNow()} />
         }
         return (
           <div class="le-match">

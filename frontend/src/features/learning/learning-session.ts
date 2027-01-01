@@ -10,7 +10,7 @@ import {webState} from '../../shared/api/web-state'
 import { reactive } from 'vue'
 import {
   currentExamElapsedSec, exam, expectedBlankCount, judgeExam, isAnswered, userAnswerText, normalizedSubmissionResponse,
-  persistExamDraft, draftSnapshot, scoreOf,
+  persistExamDraft, draftSnapshot, scoreOf, restoreGapScratch,
 } from '../exam/exam'
 import type { ExamResponse } from '../exam/exam'
 import { currentSheet } from '../editor/paper-store'
@@ -192,7 +192,7 @@ export function startLearningExam(questions: Question[], title: string, options:
   exam.paperTextConfig = paperTextConfigFrom(sheet?.configJson ?? sheet?.config)
   exam.paperTools = paperToolsFrom(sheet?.configJson ?? sheet?.config)
   exam.paperProfile = String((sheet as { profile?: string } | null)?.profile ?? '')
-  exam.answers = {}
+  exam.answers = {};exam.gapDrafts={}
   exam.confirmed = {}
   exam.confirmedResults = {}
   exam.excludedUids = []
@@ -296,6 +296,8 @@ export async function restoreLearningDraft(confirmedDraft?:ExamDraft): Promise<b
       const saved = draft.answers[q._uid]
       if (saved) exam.answers[q._uid] = saved
     }
+    const localGapDraft=confirmedDraft?await loadDraft(sessionId).catch(()=>null):draft
+    if(localGapDraft&&draftMatchesQuestions(localGapDraft,exam.questions))restoreGapScratch(localGapDraft);else exam.gapDrafts={}
     exam.position = Math.min(Math.max(0, draft.position), Math.max(0, exam.questions.length - 1))
     exam.startedAt = draft.startedAt || exam.startedAt
     exam.elapsedSec = Math.max(0, Number(draft.elapsedSec || 0))
