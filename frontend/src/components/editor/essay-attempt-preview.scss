@@ -35,6 +35,8 @@
 .essay-attempt-grid.essay-layout-wide { grid-template-columns:minmax(0,1fr); gap:0; }
 .essay-attempt-grid.essay-layout-wide.essay-layout-split { grid-template-columns:minmax(0,var(--essay-material-ratio)) 16px minmax(0,1fr); }
 .essay-attempt-grid.essay-layout-narrow { grid-template-columns:minmax(0,1fr); gap:8px; }
+.essay-material-menu { position:sticky;top:0;display:flex;flex-direction:column;gap:4px;padding-block:4px;background:var(--bg-container);z-index:1; }
+.essay-material-menu .field { width:100%; }
 .essay-layout-material, .essay-layout-answer { overflow-y:auto; overscroll-behavior:contain; max-height:65vh; }
 .essay-layout-narrow.essay-layout-split .essay-layout-material { max-height:35vh; }
 .essay-layout-narrow.essay-layout-split .essay-layout-answer { max-height:55vh; }

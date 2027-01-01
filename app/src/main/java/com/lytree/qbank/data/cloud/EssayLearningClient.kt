@@ -25,7 +25,12 @@ class EssayLearningClient(private val context:Context) {
         fun remaining(elapsed:Long=SystemClock.elapsedRealtime())=if(mode==EssayTrainingPolicy.SIMULATION)(deadline-estimatedNow(elapsed)).coerceAtLeast(0) else Long.MAX_VALUE
         fun canEdit(elapsed:Long=SystemClock.elapsedRealtime())=serverCanReceive&&state=="active"&&!submitted&&EssayTrainingPolicy.canReceive(mode,false,estimatedNow(elapsed),deadline)
     }
-    data class Question(val gid:String,val position:Int,val stem:String,val material:String,val kind:String,val minWords:Int,val maxWords:Int,val full:Int,val formatHint:String="")
+    data class MaterialParagraph(val id:String,val text:String)
+    data class MaterialSection(val gid:String,val revision:Int,val title:String,val paragraphs:List<MaterialParagraph>){
+        val key get()="material:$gid:$revision"
+        val text get()=title+"\n"+paragraphs.joinToString("\n"){it.text}
+    }
+    data class Question(val gid:String,val position:Int,val stem:String,val material:String,val kind:String,val minWords:Int,val maxWords:Int,val full:Int,val formatHint:String="",val materials:List<MaterialSection> = emptyList())
     data class Draft(val gid:String,val text:String,val revision:Int,val receivedAt:Long)
     data class Snapshot(val attempt:Attempt,val questions:List<Question>,val drafts:Map<String,Draft>)
     data class Start(val paper:String,val revision:Int,val id:String,val mode:String,val questions:List<String>) {
@@ -41,6 +46,16 @@ class EssayLearningClient(private val context:Context) {
         private fun JSONArray.strings()=(0 until length()).map{getString(it)}
         private fun JSONArray.objects()=(0 until length()).map{getJSONObject(it)}
         private fun JSONArray.ints()=(0 until length()).map{getInt(it)}
+        // A malformed/newer or inconsistent optional projection never replaces the legacy frozen text.
+        internal fun verifiedMaterials(raw:Any?,flat:String):List<MaterialSection>{
+            val arr=raw as? JSONArray?:return emptyList();if(arr.length() !in 1..100)return emptyList()
+            return runCatching{val seen=mutableSetOf<String>();val list=arr.objects().map{m->
+                val id=m.get("gid") as? String?:error("gid");val number=m.opt("revision") as? Number?:error("revision");val rev=number.toInt();require(number.toDouble()==rev.toDouble());val title=m.get("title") as? String?:error("title")
+                require(id.isNotBlank()&&seen.add(id)&&rev>0&&title.isNotBlank());val ids=mutableSetOf<String>()
+                val paragraphs=m.getJSONArray("paragraphs").objects().map{p->val pid=p.get("id") as? String?:error("paragraph");require(pid.isNotBlank()&&ids.add(pid));MaterialParagraph(pid,p.get("text") as? String?:error("text"))}
+                require(paragraphs.isNotEmpty());MaterialSection(id,rev,title,paragraphs)
+            };list.takeIf{it.joinToString("\n\n"){m->m.text}==flat}.orEmpty()}.getOrDefault(emptyList())
+        }
     }
     private fun active(s:CloudSync.Session){require(CloudSync.load(context)==s&&!s.accountId.isNullOrBlank()){"学习账号已切换"}}
     internal fun enc(v:String)=URLEncoder.encode(v,"UTF-8").replace("+","%20")
@@ -100,7 +115,7 @@ class EssayLearningClient(private val context:Context) {
         val a=attempt(j.getJSONObject("attempt"),anchor)
         require(a.gid==gid)
         val q=j.getJSONArray("questions").objects().map{v->Question(v.getString("questionGid"),v.getInt("position"),v.getString("stem"),v.getString("material"),v.getString("kind"),
-            v.getInt("minWords"),v.getInt("maxWords"),v.getInt("fullCentipoints"),v.optString("formatHint", "").takeUnless{v.isNull("formatHint")}.orEmpty())}.sortedBy{it.position}
+            v.getInt("minWords"),v.getInt("maxWords"),v.getInt("fullCentipoints"),v.optString("formatHint", "").takeUnless{v.isNull("formatHint")}.orEmpty(),verifiedMaterials(v.opt("materials"),v.getString("material")))}.sortedBy{it.position}
         val d=j.getJSONArray("drafts").objects().map{v->Draft(v.getString("questionGid"),v.getString("text"),v.getInt("revision"),v.getLong("receivedAt"))}
         require(q.isNotEmpty()&&q.size<=100&&q.map{it.gid}.distinct().size==q.size&&d.all{v->q.any{it.gid==v.gid}&&v.revision>0})
         return Snapshot(a,q,d.associateBy{it.gid})

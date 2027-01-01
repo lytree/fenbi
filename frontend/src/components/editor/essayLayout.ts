@@ -1,5 +1,14 @@
 export type EssayLayoutMode = 'split' | 'material' | 'answer'
-export interface EssayLayoutPosition { mode?: EssayLayoutMode; ratio?: number; materialScroll?: number; answerScroll?: number; selectionStart?: number; selectionEnd?: number; textScroll?: number }
+export interface EssayLayoutPosition { mode?: EssayLayoutMode; ratio?: number; materialScroll?: number; answerScroll?: number; selectionStart?: number; selectionEnd?: number; textScroll?: number; materialKey?:string; materialScrolls?:Record<string,number> }
+export interface EssayPublicMaterial { gid:string; revision:number; title:string; paragraphs:{id:string;text:string}[] }
+export function essayMaterialKey(m:EssayPublicMaterial){return `material:${m.gid}:${m.revision}`}
+export function essayMaterialText(m:EssayPublicMaterial){return m.title+"\n"+m.paragraphs.map(p=>p.text).join("\n")}
+// Old/bad server responses must retain the exact historical flat text, not infer material identity.
+export function verifiedEssayMaterials(raw:unknown,flat:string):EssayPublicMaterial[]{
+ if(!Array.isArray(raw)||raw.length<1||raw.length>100)return []
+ const seen=new Set<string>();for(const m of raw){if(!m||typeof m.gid!=="string"||!m.gid||seen.has(m.gid)||!Number.isSafeInteger(m.revision)||m.revision<1||typeof m.title!=="string"||!m.title.trim()||!Array.isArray(m.paragraphs)||!m.paragraphs.length)return [];seen.add(m.gid);const ids=new Set<string>();for(const p of m.paragraphs){if(!p||typeof p.id!=="string"||!p.id||ids.has(p.id)||typeof p.text!=="string")return [];ids.add(p.id)}}
+ return raw.map(essayMaterialText).join("\n\n")===flat?raw:[]
+}
 export const essayWideWidth = 600
 export function defaultEssayLayout(kind:string,width:number):EssayLayoutMode {
   return width<essayWideWidth && kind==='essay' ? 'answer' : 'split'

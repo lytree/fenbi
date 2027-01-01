@@ -59,24 +59,36 @@ class EssayLearningActivity:AppCompatActivity(){
     private var lastHeight=0
     private fun widthDp()=(b.layoutPanes.width/resources.displayMetrics.density).toInt().takeIf{it>0}?:resources.configuration.screenWidthDp
     private fun layoutMode()=layoutPositions[selected]?.mode?:EssayLayoutState.initial(currentQuestion()?.kind.orEmpty(),widthDp())
+    private fun selectedMaterial(q:EssayLearningClient.Question?=currentQuestion())=q?.materials?.firstOrNull{it.key==layoutPositions[selected]?.materialKey}?:q?.materials?.firstOrNull()
+    private fun materialKey()=selectedMaterial()?.key?:"legacy"
+    private fun renderMaterialChoice(q:EssayLearningClient.Question){
+        val chosen=selectedMaterial(q);val text=chosen?.text?:q.material
+        val identity=(chosen?.key?:"legacy")+"\n"+text
+        if(renderedMaterial!=identity||b.material.childCount==0){b.material.removeAllViews();if(text.isNotBlank())MaterialRenderer.render(this,b.material,text,false);renderedMaterial=identity}
+        if(q.materials.size>1&&chosen!=null){val index=q.materials.indexOf(chosen)+1;b.materialChoice.text="材料 $index/${q.materials.size} · ${chosen.title}";b.materialChoice.contentDescription="选择关联材料，当前第 $index 份 ${chosen.title}"}
+        b.materialChoice.visibility=if(q.materials.size>1&&layoutMode()!=EssayLayoutMode.ANSWER)View.VISIBLE else View.GONE
+    }
     private fun rememberLayout(){if(selected.isBlank()||rendered!=selected)return
-        val old=layoutPositions[selected]?:EssayLayoutPosition()
-        layoutPositions[selected]=old.copy(materialY=if(layoutMode()!=EssayLayoutMode.ANSWER)b.materialScroll.scrollY else old.materialY,
+        val previous=layoutPositions[selected]?:EssayLayoutPosition()
+        val old=if(layoutMode()!=EssayLayoutMode.ANSWER)EssayLayoutState.rememberMaterial(previous,materialKey(),b.materialScroll.scrollY) else previous
+        layoutPositions[selected]=old.copy(
             answerY=if(layoutMode()!=EssayLayoutMode.MATERIAL)b.answerScroll.scrollY else old.answerY,
             selectionStart=if(layoutMode()!=EssayLayoutMode.MATERIAL)b.answer.selectionStart.coerceAtLeast(0) else old.selectionStart,
             selectionEnd=if(layoutMode()!=EssayLayoutMode.MATERIAL)b.answer.selectionEnd.coerceAtLeast(0) else old.selectionEnd,
             textY=if(layoutMode()!=EssayLayoutMode.MATERIAL)b.answer.scrollY else old.textY)
     }
-    private fun restoreLayout(){val id=selected;val p=layoutPositions[id]?:EssayLayoutPosition();b.layoutPanes.post{
-        if(id!=selected||rendered!=id)return@post
-        if(layoutMode()!=EssayLayoutMode.ANSWER)b.materialScroll.scrollTo(0,p.materialY)
+    private fun restoreLayout(){val id=selected;val key=materialKey();val p=layoutPositions[id]?:EssayLayoutPosition();b.layoutPanes.post{
+        if(id!=selected||rendered!=id||materialKey()!=key)return@post
+        if(layoutMode()!=EssayLayoutMode.ANSWER)b.materialScroll.scrollTo(0,EssayLayoutState.materialPosition(p,key))
         if(layoutMode()!=EssayLayoutMode.MATERIAL){b.answerScroll.scrollTo(0,p.answerY);b.answer.setSelection(EssayLayoutState.cursor(p.selectionStart,b.answer.length()),EssayLayoutState.cursor(p.selectionEnd,b.answer.length()));b.answer.scrollTo(0,p.textY)}
     }}
+    private fun chooseMaterial(key:String){val q=currentQuestion()?:return;if(!checkOwner()||q.materials.none{it.key==key})return;rememberLayout();layoutPositions[selected]=(layoutPositions[selected]?:EssayLayoutPosition()).copy(materialKey=key);renderMaterialChoice(q);restoreLayout()}
     private fun chooseLayout(mode:EssayLayoutMode){rememberLayout();layoutPositions[selected]=(layoutPositions[selected]?:EssayLayoutPosition()).copy(mode=mode);applyLayout();restoreLayout()}
     private fun changeRatio(ratio:Int){layoutPositions[selected]=(layoutPositions[selected]?:EssayLayoutPosition()).copy(ratio=EssayLayoutState.ratio(ratio));applyLayout()}
     private fun applyLayout(){if(selected.isBlank())return
         val mode=layoutMode();val wide=widthDp()>=EssayLayoutState.WIDE_DP;val split=mode==EssayLayoutMode.SPLIT
-        val height=(b.scroll.height-dp(112)).coerceAtLeast(dp(220));val ratio=(layoutPositions[selected]?.ratio?:42)/100f
+        val showChoice=(currentQuestion()?.materials?.size?:0)>1&&mode!=EssayLayoutMode.ANSWER;b.materialChoice.visibility=if(showChoice)View.VISIBLE else View.GONE
+        val height=(b.scroll.height-dp(if(showChoice)160 else 112)).coerceAtLeast(dp(220));val ratio=(layoutPositions[selected]?.ratio?:42)/100f
         b.layoutPanes.orientation=if(wide)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         fun pane(view:View,visible:Boolean,weight:Float,phoneHeight:Int){view.visibility=if(visible)View.VISIBLE else View.GONE
             val params=if(wide)LinearLayout.LayoutParams(if(split)0 else -1,height,if(split)weight else 0f) else LinearLayout.LayoutParams(-1,phoneHeight)
@@ -100,7 +112,8 @@ class EssayLearningActivity:AppCompatActivity(){
         b=ActivityEssayLearningBinding.inflate(layoutInflater);setContentView(b.root);b.bottomBar.applyNavBarBottomPadding()
         b.titleBar.setTitle("申论专用训练");b.titleBar.onBack={back()}
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){override fun handleOnBackPressed(){back()}})
-        state?.getBundle("essay_layout")?.let{saved->saved.keySet().forEach{id->saved.getBundle(id)?.let{v->layoutPositions[id]=EssayLayoutPosition(v.getString("mode")?.let{m->runCatching{EssayLayoutMode.valueOf(m)}.getOrNull()},v.getInt("ratio",42),v.getInt("materialY"),v.getInt("answerY"),v.getInt("start"),v.getInt("end"),v.getInt("textY"))}}}
+        state?.getBundle("essay_layout")?.let{saved->saved.keySet().forEach{id->saved.getBundle(id)?.let{v->layoutPositions[id]=EssayLayoutPosition(v.getString("mode")?.let{m->runCatching{EssayLayoutMode.valueOf(m)}.getOrNull()},v.getInt("ratio",42),v.getInt("materialY"),v.getInt("answerY"),v.getInt("start"),v.getInt("end"),v.getInt("textY"),v.getString("materialKey"),v.getBundle("materialYs")?.let{m->m.keySet().associateWith{m.getInt(it)}}.orEmpty())}}}
+        b.materialChoice.setOnClickListener{val q=currentQuestion()?:return@setOnClickListener;if(!checkOwner()||q.materials.size<2)return@setOnClickListener;val keys=q.materials.map{it.key};val id=q.gid;FbDialog.list(this,"选择关联材料",q.materials.mapIndexed{i,m->"${i+1}. ${m.title}"}.toTypedArray()){index->if(selected==id&&checkOwner())keys.getOrNull(index)?.let(::chooseMaterial)}}
         b.materialOnly.setOnClickListener{chooseLayout(EssayLayoutMode.MATERIAL)};b.materialAndAnswer.setOnClickListener{chooseLayout(EssayLayoutMode.SPLIT)};b.answerOnly.setOnClickListener{chooseLayout(EssayLayoutMode.ANSWER)}
         b.root.addOnLayoutChangeListener{_,left,top,right,bottom,_,_,_,_->if(right-left!=lastWidth||bottom-top!=lastHeight){rememberLayout();lastWidth=right-left;lastHeight=bottom-top;applyLayout();restoreLayout()}}
         b.layoutDivider.setOnTouchListener{view,event->when(event.actionMasked){MotionEvent.ACTION_DOWN,MotionEvent.ACTION_MOVE->{view.parent.requestDisallowInterceptTouchEvent(true);val screen=IntArray(2);b.layoutPanes.getLocationOnScreen(screen);if(b.layoutPanes.width>0)changeRatio(((event.rawX-screen[0])/b.layoutPanes.width*100).toInt());true};MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{view.parent.requestDisallowInterceptTouchEvent(false);true};else->false}}
@@ -135,7 +148,7 @@ class EssayLearningActivity:AppCompatActivity(){
         }
     }
     override fun onSaveInstanceState(out:Bundle){rememberLayout();out.putString(RECORD,gid);out.putString(PAPER,requestedPaper);out.putString("question",selected)
-        out.putBundle("essay_layout",Bundle().apply{layoutPositions.forEach{(id,p)->putBundle(id,Bundle().apply{putString("mode",p.mode?.name);putInt("ratio",p.ratio);putInt("materialY",p.materialY);putInt("answerY",p.answerY);putInt("start",p.selectionStart);putInt("end",p.selectionEnd);putInt("textY",p.textY)})}});super.onSaveInstanceState(out)}
+        out.putBundle("essay_layout",Bundle().apply{layoutPositions.forEach{(id,p)->putBundle(id,Bundle().apply{putString("mode",p.mode?.name);putInt("ratio",p.ratio);putInt("materialY",p.materialY);putInt("answerY",p.answerY);putInt("start",p.selectionStart);putInt("end",p.selectionEnd);putInt("textY",p.textY);putString("materialKey",p.materialKey);putBundle("materialYs",Bundle().apply{p.materialYs.forEach{(key,y)->putInt(key,y)}})})}});super.onSaveInstanceState(out)}
     override fun onResume(){super.onResume();if(initialized&&!showingCatalog)lifecycleScope.launch{refreshOriginalLocal();refreshSnapshot(false)}}
     override fun onPause(){rememberLayout();super.onPause();handler.removeCallbacks(storeRunnable);persistCurrentMessage()}
     override fun onDestroy(){handler.removeCallbacks(storeRunnable);super.onDestroy()}
@@ -212,7 +225,7 @@ class EssayLearningActivity:AppCompatActivity(){
     private fun openAttempt(id:String){
         val resume=gid==id&&selected.isNotBlank();if(!resume){selected="";layoutPositions.clear()};showingCatalog=false;gid=id;snapshot=null;online=false;rendered="";reviewed="";local.clear();persisted.clear();originalPending=emptyMap();originalTicketQuestion=null;originalLocalKnown=false
         b.catalog.visibility=View.GONE;b.attempt.visibility=View.VISIBLE
-        b.nav.removeAllViews();navKey="";b.questionLabel.text="";b.progress.text="";b.material.removeAllViews();b.stem.removeAllViews();renderedMaterial=null;b.formatHint.text="";b.formatHint.visibility=View.GONE
+        b.nav.removeAllViews();navKey="";b.questionLabel.text="";b.progress.text="";b.material.removeAllViews();b.stem.removeAllViews();b.materialChoice.visibility=View.GONE;renderedMaterial=null;b.formatHint.text="";b.formatHint.visibility=View.GONE
         // The previous attempt's input must never be interactive while the new snapshot is still loading.
         applying=true;b.answer.setText("");applying=false;updateControls()
         b.titleBar.setTitle("申论答题卡")
@@ -243,7 +256,7 @@ class EssayLearningActivity:AppCompatActivity(){
         }catch(e:CancellationException){throw e}
         catch(e:Exception){
             online=false
-            if(e is EssayLearningClient.Failure&&e.status in listOf(401,403,404,503)){snapshot=null;b.material.removeAllViews();b.stem.removeAllViews();b.formatHint.text="";b.formatHint.visibility=View.GONE;applying=true;b.answer.setText("");applying=false}
+            if(e is EssayLearningClient.Failure&&e.status in listOf(401,403,404,503)){snapshot=null;b.material.removeAllViews();b.stem.removeAllViews();b.materialChoice.visibility=View.GONE;b.formatHint.text="";b.formatHint.visibility=View.GONE;applying=true;b.answer.setText("");applying=false}
             status("中心未核对；未收文字保留、不自动发送："+(e.message?:"请重新连接"),true)
         }finally{polling=false;updateControls()}
     }
@@ -257,13 +270,13 @@ class EssayLearningActivity:AppCompatActivity(){
         s.questions.forEach{item->
             val nav=MaterialButton(ContextThemeWrapper(this,R.style.FbGhostButton)).apply{
                 text=(item.position+1).toString();isSelected=item.gid==selected;contentDescription="第 "+(item.position+1)+" 题"
-                setOnClickListener{if(!busy){rememberLayout();persistCurrentMessage();if(layoutPositions[item.gid]==null&&currentQuestion()?.material==item.material)layoutPositions[item.gid]=EssayLayoutPosition(materialY=layoutPositions[selected]?.materialY?:0);selected=item.gid;rendered="";reviewed="";renderAttempt()}}
+                setOnClickListener{if(!busy){rememberLayout();persistCurrentMessage();if(layoutPositions[item.gid]==null&&currentQuestion()?.material==item.material&&currentQuestion()?.materials?.map{it.key}==item.materials.map{it.key}){val old=layoutPositions[selected];layoutPositions[item.gid]=EssayLayoutPosition(materialY=old?.materialY?:0,materialKey=old?.materialKey,materialYs=old?.materialYs.orEmpty())};selected=item.gid;rendered="";reviewed="";renderAttempt()}}
             };b.nav.addView(nav,android.widget.LinearLayout.LayoutParams(dp(52),dp(48)))
         }}
         val switching=rendered!=q.gid
         if(switching){
             rendered=q.gid;b.stem.removeAllViews()
-            if(renderedMaterial!=q.material||b.material.childCount==0){b.material.removeAllViews();if(q.material.isNotBlank())MaterialRenderer.render(this,b.material,q.material,false);renderedMaterial=q.material}
+            renderMaterialChoice(q)
             MaterialRenderer.renderStemRich(this,b.stem,q.stem,false)
             b.questionLabel.text="第 "+(q.position+1)+" 题 · "+q.full/100.0+" 分"
             b.formatHint.text=if(q.formatHint.isNotBlank())"格式要求："+q.formatHint else "";b.formatHint.visibility=if(q.formatHint.isNotBlank())View.VISIBLE else View.GONE
@@ -281,11 +294,11 @@ class EssayLearningActivity:AppCompatActivity(){
         return draft.attemptRev!=s.attempt.revision||draft.draftRev!=(remote?.revision?:0)
     }
     private fun updateControls(){
-        val active=checkOwner();if(initialized&&!active){snapshot=null;local.clear();persisted.clear();b.catalog.removeAllViews();b.material.removeAllViews();b.stem.removeAllViews();b.formatHint.text="";b.formatHint.visibility=View.GONE;b.reviewContent.text="";b.summary.text="";applying=true;b.answer.setText("");applying=false;status("账号已切换；已隐藏原答卷",true)}
+        val active=checkOwner();if(initialized&&!active){snapshot=null;local.clear();persisted.clear();b.catalog.removeAllViews();b.material.removeAllViews();b.stem.removeAllViews();b.materialChoice.visibility=View.GONE;b.formatHint.text="";b.formatHint.visibility=View.GONE;b.reviewContent.text="";b.summary.text="";applying=true;b.answer.setText("");applying=false;status("账号已切换；已隐藏原答卷",true)}
         val s=snapshot;val questionReady=s!=null&&selected.isNotBlank()&&rendered==selected&&currentQuestion()!=null&&b.nav.childCount==s.questions.size
         val can=active&&!busy&&questionReady&&s?.attempt?.canEdit()==true
         val layoutReady=active&&questionReady
-        b.materialOnly.isEnabled=layoutReady;b.materialAndAnswer.isEnabled=layoutReady;b.answerOnly.isEnabled=layoutReady
+        b.materialChoice.isEnabled=layoutReady;b.materialOnly.isEnabled=layoutReady;b.materialAndAnswer.isEnabled=layoutReady;b.answerOnly.isEnabled=layoutReady
         b.layoutDivider.isEnabled=layoutReady
         b.refresh.isEnabled=active&&!busy&&!polling
         if(showingCatalog){b.submit.visibility=View.GONE;return}

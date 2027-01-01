@@ -18,6 +18,7 @@
                     <com.google.android.material.button.MaterialButton android:id="@+id/materialAndAnswer" style="@style/FbGhostButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:minHeight="48dp" android:text="同屏"/>
                     <com.google.android.material.button.MaterialButton android:id="@+id/answerOnly" style="@style/FbGhostButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:minHeight="48dp" android:text="专注作答"/>
                 </LinearLayout>
+                <com.google.android.material.button.MaterialButton android:id="@+id/materialChoice" style="@style/FbGhostButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:visibility="gone" android:text="选择关联材料"/>
                 <LinearLayout android:id="@+id/layoutPanes" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
                     <ScrollView android:id="@+id/materialScroll" android:layout_width="match_parent" android:layout_height="180dp" android:fillViewport="false" android:nestedScrollingEnabled="true">
                       <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">

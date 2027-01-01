@@ -4,7 +4,7 @@ import { loadServerSession, ServerRequestError } from '../../shared/api/server-a
 import {essayRequest,type EssayAccess} from '../../features/learning/essay-client'
 import {askConfirm} from '../../features/editor/paper-store'
 import './essay-attempt-preview.scss'
-import { defaultEssayLayout, clampEssayRatio, clampEssayPosition, essaySafeRich, essayWideWidth, type EssayLayoutMode, type EssayLayoutPosition } from './essayLayout'
+import { defaultEssayLayout, clampEssayRatio, clampEssayPosition, essaySafeRich, essayWideWidth, verifiedEssayMaterials, essayMaterialKey, essayMaterialText, type EssayPublicMaterial, type EssayLayoutMode, type EssayLayoutPosition } from './essayLayout'
 import EssayStudyPreview from './EssayStudyPreview'
 import {renderMaterial,renderStem} from '../../shared/render/markdown'
 import EssayDraftPagesPanel from './EssayDraftPagesPanel'
@@ -12,7 +12,7 @@ import EssayRecitationPreview from './EssayRecitationPreview'
 import EssayGradingPreview from './EssayGradingPreview'
 type AnswerSummary = { questionGid:string;hasText:boolean;validPages:number;expectedPages:number;missingPages:number[];pendingReview:boolean }
 type Attempt = { recordGid:string;revision:number;mode:string;state:string;deadlineAt:number;serverNow:number;canReceive:boolean;submitted:boolean;answers?:AnswerSummary[] }
-type Question = { questionGid:string;position:number;stem:string;material:string;kind:string;minWords:number;maxWords:number;fullCentipoints:number;formatHint?:string|null }
+type Question = { questionGid:string;position:number;stem:string;material:string;kind:string;minWords:number;maxWords:number;fullCentipoints:number;formatHint?:string|null;materials?:EssayPublicMaterial[]|null }
 type Draft = { questionGid:string;text:string;revision:number;receivedAt:number }
 type Snapshot = {attempt:Attempt;questions:Question[];drafts:Draft[]}
 const count=(s:string)=>Array.from(s).filter(c=>!/[\t\n\v\f\r\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/u.test(c)).length
@@ -32,19 +32,22 @@ export default defineComponent({
     const layoutRatio=computed(()=>clampEssayRatio(layoutPositions.value[selected.value]?.ratio??42))
     const wide=computed(()=>layoutWidth.value>=essayWideWidth)
     const zoom=ref(''),zoomDialog=ref<HTMLDialogElement>();let zoomReturn:HTMLElement|undefined
-    const materialHtml=computed(()=>essaySafeRich(renderMaterial(question.value?.material??''),bound?.baseUrl))
+    const materials=computed(()=>verifiedEssayMaterials(question.value?.materials,question.value?.material??''))
+    const materialKey=computed(()=>materials.value.find(m=>essayMaterialKey(m)===layoutPositions.value[selected.value]?.materialKey)?layoutPositions.value[selected.value]!.materialKey!:materials.value[0]?essayMaterialKey(materials.value[0]):"legacy")
+    const materialHtml=computed(()=>essaySafeRich(renderMaterial(materials.value.find(m=>essayMaterialKey(m)===materialKey.value)?essayMaterialText(materials.value.find(m=>essayMaterialKey(m)===materialKey.value)!):question.value?.material??''),bound?.baseUrl))
     const stemHtml=computed(()=>essaySafeRich(renderStem(question.value?.stem??''),bound?.baseUrl))
     const zoomImage=async(e:MouseEvent|KeyboardEvent)=>{if(e instanceof KeyboardEvent&&e.key!=='Enter'&&e.key!==' ')return;const img=(e.target as HTMLElement)?.closest('img');if(!img)return;e.preventDefault();zoomReturn=img;zoom.value=img.src;await nextTick();zoomDialog.value?.showModal?.()}
     const closeZoom=()=>{zoomDialog.value?.close?.();zoom.value='';zoomReturn?.focus();zoomReturn=undefined}
     const rememberLayout=()=>{const id=selected.value;if(!id)return;const previous=layoutPositions.value[id]??{};const t=answerInput.value
       layoutPositions.value[id]={...previous,
-        ...(layoutMode.value!=='answer'&&materialPane.value?{materialScroll:materialPane.value.scrollTop}:{}),
+        ...(layoutMode.value!=='answer'&&materialPane.value?{materialScroll:materialPane.value.scrollTop,materialKey:materialKey.value,materialScrolls:{...previous.materialScrolls,[materialKey.value]:materialPane.value.scrollTop}}:{}),
         ...(layoutMode.value!=='material'&&answerPane.value?{answerScroll:answerPane.value.scrollTop}:{}),
         ...(layoutMode.value!=='material'&&t?{selectionStart:t.selectionStart,selectionEnd:t.selectionEnd,textScroll:t.scrollTop}:{})}}
-    const restoreLayout=async()=>{const id=selected.value;await nextTick();if(selected.value!==id)return;const v=layoutPositions.value[id]??{}
-      if(layoutMode.value!=='answer'&&materialPane.value)materialPane.value.scrollTop=v.materialScroll??0
+    const restoreLayout=async()=>{const id=selected.value,key=materialKey.value;await nextTick();if(selected.value!==id||materialKey.value!==key)return;const v=layoutPositions.value[id]??{}
+      if(layoutMode.value!=='answer'&&materialPane.value)materialPane.value.scrollTop=v.materialScrolls?.[materialKey.value]??(materialKey.value==="legacy"?v.materialScroll??0:0)
       if(layoutMode.value!=='material'&&answerPane.value)answerPane.value.scrollTop=v.answerScroll??0
       const t=answerInput.value;if(layoutMode.value!=='material'&&t){t.setSelectionRange(clampEssayPosition(v.selectionStart,t.value.length),clampEssayPosition(v.selectionEnd,t.value.length));t.scrollTop=v.textScroll??0}}
+    const chooseMaterial=(key:string)=>{if(!materials.value.some(m=>essayMaterialKey(m)===key))return;closeZoom();rememberLayout();layoutPositions.value[selected.value]={...(layoutPositions.value[selected.value]??{}),materialKey:key};void restoreLayout()}
     const chooseLayout=(mode:EssayLayoutMode)=>{rememberLayout();layoutPositions.value[selected.value]={...(layoutPositions.value[selected.value]??{}),mode};void restoreLayout()}
     const changeRatio=(ratio:number)=>{layoutPositions.value[selected.value]={...(layoutPositions.value[selected.value]??{}),ratio:clampEssayRatio(ratio)}}
     const updateWidth=()=>{if(host.value)layoutWidth.value=host.value.getBoundingClientRect().width||window.innerWidth}
@@ -71,7 +74,7 @@ export default defineComponent({
     const warnUnsaved=(e:BeforeUnloadEvent)=>{if(dirty.value.length||pendingImage.value){e.preventDefault();e.returnValue="";}}
     onMounted(()=>{window.addEventListener('beforeunload',warnUnsaved);window.addEventListener('resize',updateWidth);void refresh();timer=window.setInterval(()=>void refresh(),2000);clockTimer=window.setInterval(tick,250)})
     onBeforeUnmount(()=>{window.removeEventListener("beforeunload",warnUnsaved);stopped=true;resize?.disconnect();window.removeEventListener("resize",updateWidth);window.clearInterval(timer);window.clearInterval(clockTimer)})
-    const choose=(qid:string)=>{if(busy.value)return;if(pendingImage.value){error.value='先处理未确认的原稿上传';return}closeZoom();rememberLayout();const prev=question.value;const next=snapshot.value?.questions.find(x=>x.questionGid===qid);if(!layoutPositions.value[qid]&&prev?.material&&prev.material===next?.material)layoutPositions.value[qid]={materialScroll:layoutPositions.value[selected.value]?.materialScroll};selected.value=qid;error.value='';void restoreLayout()}
+    const choose=(qid:string)=>{if(busy.value)return;if(pendingImage.value){error.value='先处理未确认的原稿上传';return}closeZoom();rememberLayout();const prev=question.value;const next=snapshot.value?.questions.find(x=>x.questionGid===qid);if(!layoutPositions.value[qid]&&prev?.material&&prev.material===next?.material){const prevKeys=verifiedEssayMaterials(prev.materials,prev.material).map(essayMaterialKey),nextKeys=verifiedEssayMaterials(next.materials,next.material).map(essayMaterialKey);if(JSON.stringify(prevKeys)===JSON.stringify(nextKeys)){const old=layoutPositions.value[selected.value];layoutPositions.value[qid]={materialScroll:old?.materialScroll,materialKey:old?.materialKey,materialScrolls:{...old?.materialScrolls}}}};selected.value=qid;error.value='';void restoreLayout()}
     const op=async(fn:()=>Promise<void>)=>{if(busy.value||stopped)return;busy.value=true;error.value='';notice.value=''
       // An explicit action must not be dropped by a read-only poll, especially near the deadline.
       // Invalidate that response; server CAS/deadline remains authoritative and the action refreshes afterward.
@@ -92,7 +95,7 @@ export default defineComponent({
                     {q?<><div class="essay-layout-actions" role="group" aria-label="申论材料与作答布局">
             {([['material','只看材料'],['split','材料与作答'],['answer','专注作答']] as [EssayLayoutMode,string][]).map(([mode,label])=><button class="ghost sm" aria-pressed={layoutMode.value===mode} onClick={()=>chooseLayout(mode)}>{label}</button>)}
           </div><div ref={observeHost} class={['essay-attempt-grid','essay-layout-'+layoutMode.value,wide.value?'essay-layout-wide':'essay-layout-narrow']} style={{'--essay-material-ratio':`${layoutRatio.value}%`}}>
-            <section ref={materialPane} class="essay-layout-material" hidden={layoutMode.value==='answer'}><b>关联材料</b><div class="essay-material" innerHTML={materialHtml.value} onClick={zoomImage} onKeydown={zoomImage}/></section>
+            <section ref={materialPane} class="essay-layout-material" hidden={layoutMode.value==='answer'}><b>关联材料</b>{materials.value.length>1?<label class="essay-material-menu">选择关联材料<select class="field" aria-label="选择关联材料" value={materialKey.value} onChange={e=>chooseMaterial((e.target as HTMLSelectElement).value)}>{materials.value.map((m,i)=><option key={essayMaterialKey(m)} value={essayMaterialKey(m)}>{i+1}. {m.title}</option>)}</select></label>:null}<div class="essay-material" innerHTML={materialHtml.value} onClick={zoomImage} onKeydown={zoomImage}/></section>
             {wide.value&&layoutMode.value==='split'?<div class="essay-layout-divider" role="separator" aria-label="材料分栏宽度" aria-orientation="vertical" aria-valuemin={25} aria-valuemax={70} aria-valuenow={Math.round(layoutRatio.value)} tabindex={0}
               onPointerdown={e=>{(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);dragRatio(e)}} onPointermove={dragRatio} onKeydown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();changeRatio(layoutRatio.value+(e.key==='ArrowLeft'?-2:2))}}}/>:null}
             <section ref={answerPane} class="essay-layout-answer" hidden={layoutMode.value==='material'}>
