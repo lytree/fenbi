@@ -64,4 +64,3 @@ export function evidenceWarning(grading:unknown,material:string):string {
   const status=evidenceStatus(grading,material).state
   return status==='stale'?'材料依据已失效，请解除或重新标注；可先发布':status==='pending'?'材料依据待补；可先发布':''
 }
-
