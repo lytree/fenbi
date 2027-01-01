@@ -21,7 +21,7 @@ public static class PrivateAnswerPageEndpoints
         });
         app.MapGet(Route, async(HttpRequest request,QBankDbContext db,string recordGid,string questionGid)=>
         {
-            var (owner,error)=await Authorize(request,db);
+            var (owner,error)=await Authorize(request,db,recordGid);
             if(error is not null)return error;
             try{return Results.Json(await PrivateAnswerPages.GetManifestAsync(db,owner!,recordGid,questionGid,request.HttpContext.RequestAborted));}
             catch(PrivatePageException e){return Failure(e);}
@@ -29,7 +29,7 @@ public static class PrivateAnswerPageEndpoints
 
         app.MapGet(Route+"/{pageId}", async(HttpRequest request,QBankDbContext db,string recordGid,string questionGid,string pageId)=>
         {
-            var (owner,error)=await Authorize(request,db);
+            var (owner,error)=await Authorize(request,db,recordGid);
             if(error is not null)return error;
             try
             {
@@ -44,10 +44,9 @@ public static class PrivateAnswerPageEndpoints
         app.MapPut(Route+"/{pageId}", async(HttpRequest request,QBankDbContext db,string recordGid,string questionGid,
             string pageId,int baseRev,int order,int expectedPages)=>
         {
-            var (owner,error)=await Authorize(request,db);
+            var (owner,error)=await Authorize(request,db,recordGid);
             if(error is not null)return error;
             var ct=request.HttpContext.RequestAborted;
-            if(await MathTimedReceipt.IsManagedAsync(db,owner!,recordGid)&&!MathTimedReceipt.Enabled(request.HttpContext.RequestServices.GetRequiredService<IConfiguration>()))return Api.Error(503,"MATH_RECEIPT_DISABLED","数学限时收件未开放");
             try
             {
                 if(!PrivateAnswerPages.IsPageId(pageId)||pageId=="order"||baseRev<0||
@@ -76,10 +75,9 @@ public static class PrivateAnswerPageEndpoints
         app.MapDelete(Route+"/{pageId}", async(HttpRequest request,QBankDbContext db,string recordGid,string questionGid,
             string pageId,int baseRev)=>
         {
-            var (owner,error)=await Authorize(request,db);
+            var (owner,error)=await Authorize(request,db,recordGid);
             if(error is not null)return error;
             var ct=request.HttpContext.RequestAborted;
-            if(await MathTimedReceipt.IsManagedAsync(db,owner!,recordGid)&&!MathTimedReceipt.Enabled(request.HttpContext.RequestServices.GetRequiredService<IConfiguration>()))return Api.Error(503,"MATH_RECEIPT_DISABLED","数学限时收件未开放");
             try
             {
                 await using var tx=await db.Database.BeginTransactionAsync(ct);
@@ -94,7 +92,7 @@ public static class PrivateAnswerPageEndpoints
 
         app.MapPut(Route+"/order", async(HttpRequest request,QBankDbContext db,string recordGid,string questionGid)=>
         {
-            var (owner,error)=await Authorize(request,db);
+            var (owner,error)=await Authorize(request,db,recordGid);
             if(error is not null)return error;
             var body=await Api.ReadJson(request,64*1024);
             if(body is not {ValueKind:JsonValueKind.Object} node)
@@ -109,7 +107,6 @@ public static class PrivateAnswerPageEndpoints
             }
             catch(JsonException){return Api.Error(400,"PRIVATE_PAGES_INVALID","无效的原稿排序");}
             var ct=request.HttpContext.RequestAborted;
-            if(await MathTimedReceipt.IsManagedAsync(db,owner!,recordGid)&&!MathTimedReceipt.Enabled(request.HttpContext.RequestServices.GetRequiredService<IConfiguration>()))return Api.Error(503,"MATH_RECEIPT_DISABLED","数学限时收件未开放");
             try
             {
                 await using var tx=await db.Database.BeginTransactionAsync(ct);
@@ -125,13 +122,14 @@ public static class PrivateAnswerPageEndpoints
         return app;
     }
 
-    private static async Task<(string? Owner,IResult? Error)> Authorize(HttpRequest request,QBankDbContext db)
+    private static async Task<(string? Owner,IResult? Error)> Authorize(HttpRequest request,QBankDbContext db,string recordGid)
     {
         request.HttpContext.Response.Headers.CacheControl="private, no-store";
         request.HttpContext.Response.Headers["X-Content-Type-Options"]="nosniff";
         var account=await Api.Auth(request,db,Api.Now());
         if(account is null)return(null,Api.Unauthorized());
-        if(!Enabled(request))
+        // Only an already-created, owner-bound math attempt survives admission rollback; normal private pages remain off.
+        if(!Enabled(request)&&!await MathTimedReceipt.IsManagedAsync(db,account.Id,recordGid))
             return(null,Api.Error(503,"FEATURE_DISABLED","私有图片作答尚未开放"));
         return(account.Id,null);
     }

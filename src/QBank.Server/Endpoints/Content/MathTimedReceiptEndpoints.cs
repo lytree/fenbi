@@ -15,26 +15,27 @@ public static class MathTimedReceiptEndpoints
         app.MapGet("/v1/client/math-receipt-capabilities",async(HttpContext ctx,QBankDbContext db,IConfiguration conf)=>
         {
             ctx.Response.Headers.CacheControl="no-store";
-            if(await Api.Auth(ctx.Request,db,Api.Now()) is null)return Api.Unauthorized();
+            var owner=await Api.Auth(ctx.Request,db,Api.Now());if(owner is null)return Api.Unauthorized();
             var enabled=MathTimedReceipt.Enabled(conf);
-            return Results.Json(new{schemaVersion=1,scope=MathTimedReceipt.Scope,enabled,serverAuthority=enabled,privatePages=enabled});
+            var resumeExisting=await db.MathTimedAttempts.AsNoTracking().AnyAsync(a=>a.AccountId==owner.Id);
+            return Results.Json(new{schemaVersion=1,scope=MathTimedReceipt.Scope,enabled,resumeExisting,serverAuthority=enabled||resumeExisting,privatePages=enabled||resumeExisting});
         });
         var g=app.MapGroup(Root);
         g.AddEndpointFilter(async(inv,next)=>
         {
             inv.HttpContext.Response.Headers.CacheControl="no-store";
-            if(!MathTimedReceipt.Enabled(inv.HttpContext.RequestServices.GetRequiredService<IConfiguration>()))return Api.Error(503,"MATH_RECEIPT_DISABLED","中心未开放数学限时原稿收件");
             return await next(inv);
         });
         g.MapGet("/catalog",async(HttpContext ctx,QBankDbContext db)=>
         {
             var owner=await Api.Auth(ctx.Request,db,Api.Now());if(owner is null)return Api.Unauthorized();
+            var enabled=MathTimedReceipt.Enabled(ctx.RequestServices.GetRequiredService<IConfiguration>());
             var papers=await (from p in db.Papers.AsNoTracking() join s in db.PaperSets.AsNoTracking() on p.SetGid equals s.Gid join l in db.Libraries.AsNoTracking() on s.LibraryGid equals l.Gid
-                where l.AccountId==owner.Id&&p.Profile=="MATH"&&p.Published&&p.Disabled==0&&p.DeletedAt==0&&p.DurationMin>0&&p.DurationMin<=480
+                where enabled&&l.AccountId==owner.Id&&p.Profile=="MATH"&&p.Published&&p.Disabled==0&&p.DeletedAt==0&&p.DurationMin>0&&p.DurationMin<=480
                 orderby p.Name select new{p.Gid,p.Name,p.ContentRev,p.DurationMin}).Take(100).ToListAsync();
             var attempts=await (from a in db.MathTimedAttempts.AsNoTracking() join r in db.Records.AsNoTracking() on a.RecordGid equals r.Gid
-                where a.AccountId==owner.Id&&r.AccountId==owner.Id orderby a.StartedAt descending select new{a.RecordGid,a.PaperGid,r.Name,a.StartedAt,a.DeadlineAt,a.SubmittedAt}).Take(100).ToListAsync();
-            return Results.Json(new{papers,attempts});
+                where a.AccountId==owner.Id&&r.AccountId==owner.Id orderby a.SubmittedAt!=0,a.StartedAt descending select new{a.RecordGid,a.PaperGid,r.Name,a.StartedAt,a.DeadlineAt,a.SubmittedAt}).Take(100).ToListAsync();
+            return Results.Json(new{papers,attempts,newStartsEnabled=enabled});
         });
         g.MapPost("/",async(HttpContext ctx,QBankDbContext db)=>
         {
@@ -52,6 +53,8 @@ public static class MathTimedReceiptEndpoints
                     if(a.PaperGid!=pg||a.PaperRevision!=revision)return Api.Error(409,"MATH_START_CONFLICT","启动标识已用于其他题面");
                     await MathTimedReceipt.FinalizeAsync(db,a,now,false);var retry=await View(db,a,now);await tx.CommitAsync();return Results.Json(retry);
                 }
+                // This gate stops NEW attempts only. An exact existing start ticket above is replayable.
+                if(!MathTimedReceipt.Enabled(ctx.RequestServices.GetRequiredService<IConfiguration>()))return Api.Error(503,"MATH_RECEIPT_DISABLED","中心已暂停新的数学限时作答；已开考答卷仍可继续");
                 var paper=await ContentStore.LoadPaperAsync(db,owner.Id,pg);
                 if(paper is null||paper.Profile!="MATH"||!paper.Published||paper.Disabled!=0||paper.DeletedAt!=0||paper.ContentRev!=revision||paper.DurationMin is <=0 or >480)return Api.Error(409,"MATH_PAPER_STALE","需要当前已发布的数学限时试卷");
                 var questions=await db.Questions.AsNoTracking().Where(q=>q.PaperGid==pg&&q.Disabled==0&&q.DeletedAt==0).OrderBy(q=>q.Position).ThenBy(q=>q.Gid).Take(101).ToListAsync();

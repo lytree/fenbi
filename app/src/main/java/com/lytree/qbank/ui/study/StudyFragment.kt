@@ -133,6 +133,15 @@ class StudyFragment : Fragment(), Refreshable {
         binding.titleBar.setTitle("学习中心")
         binding.sectionSeg.visibility = View.VISIBLE
         binding.titleBar.addTextAction("学习记录") { openHistory() }
+        // Recover owner-bound timed attempts even if their source paper is no longer visible.
+        val contextSnapshot=requireContext();val mathSession=com.lytree.qbank.data.cloud.CloudSync.load(contextSnapshot)
+        if(mathSession!=null)viewLifecycleOwner.lifecycleScope.launch {
+            val client=com.lytree.qbank.data.cloud.MathTimedClient(contextSnapshot,mathSession)
+            val hasAttempts=try{client.capability()&&client.catalog().attempts.isNotEmpty()}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(_:Exception){false}
+            if(hasAttempts&&_binding!=null&&client.active())binding.titleBar.addTextAction("数学答卷") {
+                if(client.active())startActivity(Intent(contextSnapshot,com.lytree.qbank.ui.math.MathTimedActivity::class.java))
+            }
+        }
         reviewSettingsAction = binding.titleBar.addTextAction("复习偏好") { openSettings() }
         savedInstanceState?.let { recordFilter=StudyRecordFilter(it.getLong("v4_paper"),it.getLong("v4_since"),it.getLong("v4_until"));recordFilterLabel=it.getString("v4_filter_label")?:"全部试卷" }
         reviewMode = savedInstanceState?.getString("review_mode") ?: arguments?.getString("review_mode") ?: "due"

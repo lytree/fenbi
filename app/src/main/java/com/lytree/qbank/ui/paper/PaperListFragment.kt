@@ -654,7 +654,7 @@ class PaperListFragment : Fragment(), Refreshable {
                     val client=EssayLearningClient(context)
                     client.capability(s)&&client.catalog(s).papers.any{it.gid==paper.gid}
                 }catch(e:CancellationException){throw e}catch(_:Exception){false}
-                val mathAvailable=if(s==null||paper.gid.isBlank()||paper.profile.name!="MATH")false else try{val client=com.lytree.qbank.data.cloud.MathTimedClient(context,s);client.capability()&&client.catalog().papers.any{it.gid==paper.gid}}catch(e:CancellationException){throw e}catch(_:Exception){false}
+                val mathAvailable=if(s==null||paper.gid.isBlank()||paper.profile.name!="MATH")false else try{val client=com.lytree.qbank.data.cloud.MathTimedClient(context,s);client.capability()&&client.catalog().let{c->c.papers.any{it.gid==paper.gid}||c.attempts.any{it.paper==paper.gid}}}catch(e:CancellationException){throw e}catch(_:Exception){false}
                 Triple(privateAvailable,essayAvailable,mathAvailable)
             }
             if(isAdded && _binding!=null && CloudSync.load(context)==s) showPaperMetaActions(paper,privateAvailable,essayAvailable,mathAvailable)

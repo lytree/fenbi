@@ -7,14 +7,15 @@ using Microsoft.Extensions.Logging;
 namespace QBank.Server.Domain;
 
 /// <summary>Deadline freeze remains server-owned even when every client disconnects.</summary>
-public sealed class MathTimedExpiryWorker(IServiceScopeFactory scopes,IConfiguration config,ILogger<MathTimedExpiryWorker> logger):BackgroundService
+public sealed class MathTimedExpiryWorker(IServiceScopeFactory scopes,ILogger<MathTimedExpiryWorker> logger,TimeProvider? clock=null):BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         using var timer=new PeriodicTimer(TimeSpan.FromSeconds(2));
         while(!ct.IsCancellationRequested)
         {
-            if(MathTimedReceipt.Enabled(config))try{await SweepAsync(scopes,Api.Now(),ct);}catch(OperationCanceledException)when(ct.IsCancellationRequested){break;}catch(Exception e){logger.LogWarning("Math receipt expiry sweep failed ({ErrorType})",e.GetType().Name);}
+            // Admission may be paused; already-started attempts must still freeze at T.
+            try{await SweepAsync(scopes,(clock??TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds(),ct);}catch(OperationCanceledException)when(ct.IsCancellationRequested){break;}catch(Exception e){logger.LogWarning("Math receipt expiry sweep failed ({ErrorType})",e.GetType().Name);}
             try{if(!await timer.WaitForNextTickAsync(ct))break;}catch(OperationCanceledException){break;}
         }
     }
