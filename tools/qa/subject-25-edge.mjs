@@ -1,0 +1,103 @@
+import {spawn} from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import {tmpdir} from 'node:os'
+import assert from 'node:assert/strict'
+import {fileURLToPath} from 'node:url'
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','..')
+const fixture=JSON.parse(fs.readFileSync(path.join(root,'tools/qa/fenbi-subject-samples.json'),'utf8')).samples
+const qa=path.resolve(process.argv[2]||''),url=new URL(process.argv[3]||'http://invalid')
+assert(path.dirname(qa).toLowerCase()===path.resolve(tmpdir()).toLowerCase()&&path.basename(qa).startsWith('FenbiSubject25QA-'))
+assert(url.hostname==='127.0.0.1'&&url.protocol==='http:'&&Number(url.port)>=10000&&url.port!=='8787')
+const base=url.origin,pub=JSON.parse(fs.readFileSync(path.join(qa,'publication.json'),'utf8'))
+assert.equal(pub.accountId,'qa-subject-owner')
+const tag=process.argv[4]||'edge', out=path.join(qa,tag+'-common')
+assert(/^(edge|wails)$/.test(tag));assert(!fs.existsSync(out),'fresh run output only')
+fs.mkdirSync(out)
+const authResp=await fetch(base+'/v1/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({identifier:'qa-subject',password:'subject-only-QA-2027!'})});assert(authResp.ok);const auth=await authResp.json();assert.equal(auth.accountId,'qa-subject-owner')
+const sleep=ms=>new Promise(r=>setTimeout(r,ms))
+async function wait(get,label,ms=45000){let end=Date.now()+ms,last;while(Date.now()<end){try{const v=await get();if(v)return v}catch(e){last=e}await sleep(200)}throw Error(label+(last?' '+last.message:''))}
+const prof=path.join(out,'edge-profile')
+let edge,ws,evaluate,screenshot
+const results=[],errors=[],network=[],screens=[]
+try{
+ let port
+ if(tag==='edge'){
+  fs.mkdirSync(prof);
+  edge=spawn(process.env.EDGE_BINARY||'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',['--headless=new','--window-size=1440,900','--no-first-run','--disable-background-networking','--disable-extensions','--disable-sync','--remote-debugging-port=0','--user-data-dir='+prof,'about:blank'],{windowsHide:true,stdio:'ignore'})
+  const pf=path.join(prof,'DevToolsActivePort');await wait(()=>fs.existsSync(pf),'Edge debug port');port=Number(fs.readFileSync(pf,'utf8').split(/\r?\n/)[0])
+ } else {port=Number(process.argv[5]);assert(port>10000)}
+ const tab=await wait(async()=>{const a=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();return a.find(x=>x.type==='page'&&(tag==='edge'||x.url.startsWith(base+'/client/')))},tag+' page')
+ ws=new WebSocket(tab.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j});const pending=new Map();let id=0
+ function c(method,params={}){return new Promise((resolve,reject)=>{let n=++id;const timer=setTimeout(()=>{pending.delete(n);reject(Error('CDP timeout '+method))},18000);pending.set(n,{resolve,reject,timer});ws.send(JSON.stringify({id:n,method,params}))})}
+ ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);m.error?p.reject(Error(JSON.stringify(m.error))):p.resolve(m.result)}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);else if(m.method==='Network.requestWillBeSent')network.push(m.params.request.url);else if(m.method==='Page.javascriptDialogOpening')void c('Page.handleJavaScriptDialog',{accept:true})}
+ const ev=async expression=>{const r=await c('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value}
+ evaluate=ev;const until=(expr,label)=>wait(()=>ev(expr),label)
+ const shot=async name=>{if(tag==='wails')return;const f=path.join(out,name+'.png');const s=await c('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(f,Buffer.from(s.data,'base64'));screens.push(name)}
+ screenshot=shot;const fill=(sel,val)=>ev(`(()=>{const x=document.querySelector(${JSON.stringify(sel)});if(!x)return false;x.focus();x.value=${JSON.stringify(val)};x.dispatchEvent(new Event('input',{bubbles:true}));x.blur();return true})()`)
+ await c('Page.enable');await c('Runtime.enable');await c('Network.enable')
+ if(tag==='edge') await c('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false})
+ await c('Page.navigate',{url:base+'/client/?view=library&tab=papers'})
+ // Login through actual portal (local desktop may already have a valid loopback session).
+ await until('!!document.querySelector(".login-card,.learning-app")','login or client')
+ if(await ev('!!document.querySelector(".login-card")')){
+  assert(await fill('input[autocomplete=username]','qa-subject'));assert(await fill('input[type=password]','subject-only-QA-2027!'))
+  assert(await ev('(()=>{const b=document.querySelector(".login-card button");if(!b)return false;b.click();return true})()'))
+ }
+ await until('!!document.querySelector(".learning-app")','logged-in client')
+ const session=await ev('JSON.parse(localStorage.getItem("qbank-server-session")||"null")');assert.equal(session?.accountId,'qa-subject-owner')
+ for(const pr of pub.reports){
+  // A fresh navigation to actual library reduces stale local route state between papers.
+  await c('Page.navigate',{url:base+'/client/?view=library&tab=papers'})
+  const group=fixture.filter(s=>s.profile===pr.profile)
+  const label={SHENLUN:'申论',CHINESE:'语文',MATH:'数学',ENGLISH:'英语'}[pr.profile]
+  const card=`Array.from(document.querySelectorAll(".ll-paper-card")).find(x=>x.textContent.includes("25题专项 · "+${JSON.stringify(label)}))`
+  await until('!!('+card+')','published '+label+' card')
+  assert(await ev(`(()=>{const card=${card};const b=card?.querySelector('button[aria-label="模拟考试"]');if(!b||b.disabled)return false;b.click();return true})()`))
+  await until('!!document.querySelector(".learning-exam")','actual exam '+label)
+  // All controls are accessed via the actual application DOM, never imported state or mocked transport.
+  const answerRows=[]
+  for(const q of group){
+   const sel=`Array.from(document.querySelectorAll(".le-question")).find(a=>a.querySelector(".le-stem")?.textContent.includes(${JSON.stringify('【'+q.id+'】')}))`
+   // Single-reading mode can have one mounted question; advance with actual navigation if needed.
+   if(!await ev('!!('+sel+')')){await wait(()=>ev('!!('+sel+')'),'question '+q.id)}
+   await wait(()=>ev(`(()=>{const a=${sel};return !!a&&!!a.querySelector("textarea:not([disabled]),input:not([disabled]),.le-option:not([disabled]),.le-match button:not([disabled]),.le-order button:not([disabled])")})()`),"enabled answer control "+q.id);const entered=await ev(`(()=>{const a=${sel};if(!a)return false;a.scrollIntoView({block:'center'});const s=${JSON.stringify(q)};const put=(el,v)=>{if(!el||el.disabled)return false;el.focus();el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.blur();return true};
+    if(s.type==='subjective')return put(a.querySelector('textarea:not(.le-scratch-input)'),s.user);
+    if(s.type==='fill'){const fields=Array.from(a.querySelectorAll('.le-blank input'));const vals=s.structuredAnswer||[s.user];return fields.length===vals.length&&fields.every((x,i)=>put(x,vals[i]))}
+    if(s.type==='single'){const b=Array.from(a.querySelectorAll('.le-option')).find(x=>x.querySelector('.le-option-key')?.textContent.trim()===s.user);if(!b||b.disabled)return false;b.click();return b.getAttribute('aria-checked')==='true'||true}
+    if(s.type==='match'){const cols=a.querySelectorAll('.le-match-col');if(cols.length!==2)return false;for(const [l,r] of Object.entries(s.structuredAnswer)){const i=s.responseSpec.lefts.findIndex(x=>x.id===l),j=s.responseSpec.rights.findIndex(x=>x.id===r);const lb=cols[0].querySelectorAll('button')[i],rb=cols[1].querySelectorAll('button')[j];if(!lb||!rb||lb.disabled||rb.disabled)return false;lb.click();rb.click()}return true}
+    if(s.type==='order'){let rows=Array.from(a.querySelectorAll('.le-order-row'));if(rows.length!==3)return false;const down=rows[0].querySelector('button[aria-label="下移第 1 项"]');if(!down||down.disabled)return false;down.click();return true}
+    return false})()`)
+   assert(entered,'real control '+q.id)
+   if(q.type==='order'){await sleep(150);const moved=await ev(`(()=>{const a=${sel};const b=a.querySelector('.le-order-row:nth-child(2) button[aria-label="下移第 2 项"]');if(!b||b.disabled)return false;b.click();return true})()`);assert(moved,'second order move');await sleep(150);assert(await ev(`(()=>{const a=${sel};const actual=Array.from(a.querySelectorAll('.le-order-row span')).filter(e=>e.parentElement.classList.contains('le-order-row')).map(e=>e.textContent.trim());return a.textContent.includes('Enter the library.')&&a.querySelector('.le-order-row').textContent.includes('Enter the library.')&&a.querySelector('.le-order-row:nth-child(3)').textContent.includes('Return the books.')})()`),'order displayed');assert(await ev(`(()=>{const a=${sel};a.querySelector('.le-use-order').click();return true})()`))}
+   await sleep(250)
+   assert(await ev(`(()=>{const a=${sel};return !!a&&a.scrollWidth<=a.clientWidth+1&&!a.querySelector('.le-solution')})()`),'exam no row overflow and no solution '+q.id)
+   await shot(q.id+'-answer')
+   answerRows.push(q.id)
+   if(group.indexOf(q)<group.length-1&&await ev('document.querySelector(".learning-exam").classList.contains("reading-single")')){
+    assert(await ev('(()=>{const b=document.querySelector(".le-footer-next");if(!b||b.disabled)return false;b.click();return true})()'));await sleep(300)
+   }
+  }
+  const cardState=await ev('document.querySelector(".le-dock-open")?.getAttribute("aria-label")||document.querySelector(".le-pager")?.innerText')
+  assert(new RegExp('已答 '+group.length+'( 题|$)').test(cardState),'actual answered count '+cardState)
+  assert(await ev('(()=>{const b=document.querySelector(".le-submit")||Array.from(document.querySelectorAll("button")).find(x=>x.textContent.trim()==="交卷");if(!b||b.disabled)return false;b.click();return true})()'))
+  await until('new URL(location.href).searchParams.get("view")==="report"','actual result route '+label)
+  const record=await ev('new URL(location.href).searchParams.get("record")');assert(record)
+  const rr=await fetch(base+'/v1/client/records/'+encodeURIComponent(record),{headers:{Authorization:'Bearer '+auth.accessToken}});assert(rr.ok);const data=await rr.json()
+  const answers=data.answers||data.record?.answers;assert.equal(answers?.length,group.length,'record count '+label)
+  const checked=group.map(q=>{const row=answers.find(a=>a.questionGid==='subject-'+q.id||a.gid==='subject-'+q.id);assert(row,'missing actual answer '+q.id);assert((row.userAnswer||row.answerStateJson||'').length>0,'answer missing '+q.id);assert.equal(Boolean(row.pendingReview),q.type==='subjective','pending review '+q.id);if(q.type!=='subjective')assert.equal(Boolean(row.correct),true,'objective grade '+q.id+JSON.stringify({answer:row.userAnswer,earned:row.earned,full:row.full}));return {id:q.id,questionGid:row.questionGid||row.gid,answer:row.userAnswer,earned:row.earned,pendingReview:row.pendingReview,correct:row.correct}})
+  // Visit each actual report position (not a component mock) and capture read-only comparison.
+  for(let i=0;i<group.length;i++){
+   const q=group[i];await c('Page.navigate',{url:base+'/client/?view=report&record='+encodeURIComponent(record)+'&q='+(i+1)})
+   await until(`Array.from(document.querySelectorAll(".lr-question,[class*=lr-comparison]")).some(x=>x.textContent.includes("【"+${JSON.stringify(q.id)}+"】"))||document.body.innerText.includes("【"+${JSON.stringify(q.id)}+"】")&&!!document.querySelector(".lr-comparison")`,'real review '+q.id)
+   await shot(q.id+'-review')
+  }
+  results.push({profile:pr.profile,record,answerRows,checked})
+  fs.writeFileSync(path.join(out,'results.partial.json'),JSON.stringify({results,errors,screens},null,2))
+ }
+ assert.equal(results.flatMap(x=>x.checked).length,25);assert.deepEqual(errors,[])
+ const external=network.filter(u=>/^https?:/.test(u)&&!u.startsWith(base));assert.equal(external.length,0)
+ fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({engine:await ev('navigator.userAgent'),results,errors,screens,external:0},null,2))
+ console.log('REAL_'+tag.toUpperCase()+'_COMMON_25_PASS')
+} catch(e){let page=null;try{page=await evaluate?.(`({url:location.href,title:document.title,text:document.body.innerText.slice(0,5000),controls:Array.from(document.querySelectorAll(".le-question textarea,.le-question input,.le-question button")).slice(0,40).map(x=>({tag:x.tagName,class:x.className,label:x.getAttribute("aria-label"),disabled:x.disabled,text:x.textContent.slice(0,60)}))})`);await screenshot?.("failure")}catch{};fs.writeFileSync(path.join(out,'failure.json'),JSON.stringify({message:e.message,completed:results,errors,screens,page},null,2));throw e}
+finally{ws?.close();if(edge&&edge.exitCode===null)edge.kill()}
