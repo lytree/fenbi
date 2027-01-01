@@ -20,7 +20,7 @@ public static class RecordEndpoints
             var skip = Math.Max(offset ?? 0, 0);
             var take = Math.Clamp(limit ?? 100, 1, 500);
 
-            var query = db.Records.AsNoTracking().Where(r => r.AccountId == account.Id && !db.EssayAttempts.Any(e=>e.AccountId==account.Id&&e.RecordGid==r.Gid));
+            var query = db.Records.AsNoTracking().Where(r => r.AccountId == account.Id && !db.EssayAttempts.Any(e=>e.AccountId==account.Id&&e.RecordGid==r.Gid)&&!db.MathTimedAttempts.Any(e=>e.AccountId==account.Id&&e.RecordGid==r.Gid&&e.SubmittedAt==0));
             if (deviceId is { Length: > 0 }) query = query.Where(r => r.SourceDeviceId == deviceId);
             if (paperGid is { Length: > 0 }) query = query.Where(r => r.PaperGid == paperGid);
             if (setId is { Length: > 0 })
@@ -125,7 +125,7 @@ public static class RecordEndpoints
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
             var record = await db.Records.AsNoTracking()
-                .FirstOrDefaultAsync(r => r.Gid == gid && r.AccountId == account.Id && !db.EssayAttempts.Any(e=>e.AccountId==account.Id&&e.RecordGid==r.Gid));
+                .FirstOrDefaultAsync(r => r.Gid == gid && r.AccountId == account.Id && !db.EssayAttempts.Any(e=>e.AccountId==account.Id&&e.RecordGid==r.Gid)&&!db.MathTimedAttempts.Any(e=>e.AccountId==account.Id&&e.RecordGid==r.Gid&&e.SubmittedAt==0));
             if (record is null) return Api.Error(404, "NOT_FOUND", "找不到这条作答记录");
 
             var answers = await db.RecordAnswers.AsNoTracking()

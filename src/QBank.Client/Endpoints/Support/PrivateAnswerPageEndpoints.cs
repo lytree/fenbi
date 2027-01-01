@@ -47,6 +47,7 @@ public static class PrivateAnswerPageEndpoints
             var (owner,error)=await Authorize(request,db);
             if(error is not null)return error;
             var ct=request.HttpContext.RequestAborted;
+            if(await MathTimedReceipt.IsManagedAsync(db,owner!,recordGid)&&!MathTimedReceipt.Enabled(request.HttpContext.RequestServices.GetRequiredService<IConfiguration>()))return Api.Error(503,"MATH_RECEIPT_DISABLED","数学限时收件未开放");
             try
             {
                 if(!PrivateAnswerPages.IsPageId(pageId)||pageId=="order"||baseRev<0||
@@ -64,7 +65,7 @@ public static class PrivateAnswerPageEndpoints
                 await using var tx=await db.Database.BeginTransactionAsync(ct);
                 await StudySync.LockOwnerAsync(db,owner!);
                 var manifest=await PrivateAnswerPages.UploadAsync(db,owner!,recordGid,questionGid,pageId,
-                    baseRev,order,expectedPages,contentType,bytes,Api.Now(),ct);
+                    baseRev,order,expectedPages,contentType,bytes,ReceiptClock(request),ct);
                 await tx.CommitAsync(ct);
                 return Results.Json(manifest);
             }
@@ -78,11 +79,12 @@ public static class PrivateAnswerPageEndpoints
             var (owner,error)=await Authorize(request,db);
             if(error is not null)return error;
             var ct=request.HttpContext.RequestAborted;
+            if(await MathTimedReceipt.IsManagedAsync(db,owner!,recordGid)&&!MathTimedReceipt.Enabled(request.HttpContext.RequestServices.GetRequiredService<IConfiguration>()))return Api.Error(503,"MATH_RECEIPT_DISABLED","数学限时收件未开放");
             try
             {
                 await using var tx=await db.Database.BeginTransactionAsync(ct);
                 await StudySync.LockOwnerAsync(db,owner!);
-                var manifest=await PrivateAnswerPages.RemoveAsync(db,owner!,recordGid,questionGid,pageId,baseRev,Api.Now(),ct);
+                var manifest=await PrivateAnswerPages.RemoveAsync(db,owner!,recordGid,questionGid,pageId,baseRev,ReceiptClock(request),ct);
                 await tx.CommitAsync(ct);
                 return Results.Json(manifest);
             }
@@ -107,12 +109,13 @@ public static class PrivateAnswerPageEndpoints
             }
             catch(JsonException){return Api.Error(400,"PRIVATE_PAGES_INVALID","无效的原稿排序");}
             var ct=request.HttpContext.RequestAborted;
+            if(await MathTimedReceipt.IsManagedAsync(db,owner!,recordGid)&&!MathTimedReceipt.Enabled(request.HttpContext.RequestServices.GetRequiredService<IConfiguration>()))return Api.Error(503,"MATH_RECEIPT_DISABLED","数学限时收件未开放");
             try
             {
                 await using var tx=await db.Database.BeginTransactionAsync(ct);
                 await StudySync.LockOwnerAsync(db,owner!);
                 var manifest=await PrivateAnswerPages.OrderAsync(db,owner!,recordGid,questionGid,
-                    Api.Int(node,"baseRev",-1),Api.Int(node,"expectedPages",-1),placements,Api.Now(),ct);
+                    Api.Int(node,"baseRev",-1),Api.Int(node,"expectedPages",-1),placements,ReceiptClock(request),ct);
                 await tx.CommitAsync(ct);
                 return Results.Json(manifest);
             }
@@ -150,6 +153,7 @@ public static class PrivateAnswerPageEndpoints
         }
         return buffer.ToArray();
     }
+    private static long ReceiptClock(HttpRequest request)=>(request.HttpContext.RequestServices.GetService<TimeProvider>()??TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds();
     private static IResult Failure(PrivatePageException error)=>Api.Error(error.Status,error.Code,error.Message);
     private static IResult Conflict()=>Api.Error(409,"PRIVATE_PAGES_CONFLICT","原稿版本已变动，请刷新后确认");
 }

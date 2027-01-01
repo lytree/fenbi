@@ -23,6 +23,7 @@ public static class EditorEndpointCatalog
         app.MapEssayAttemptClockEndpoints();
         app.MapEssayGradingPreviewEndpoints();
         app.MapEssayLearningEndpoints();
+        app.MapMathTimedReceiptEndpoints();
         app.MapVisualScenePreviewEndpoints();
         app.MapVisualSceneStorageEndpoints();
         app.MapVisualModelCandidateEndpoints();

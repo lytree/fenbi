@@ -61,7 +61,7 @@ public static class PrivateAnswerPages
 
     // New S2 sessions carry an authoritative server clock; older timing metadata never grants upload permission.
     private static async Task<bool> CanReceiveAsync(QBankDbContext db,string owner,RecordRow record,long receivedAt)=>
-        await EssayAttemptClock.CanReceiveAsync(db,owner,record.Gid,receivedAt)??AllowsImageReceipt(record);
+        await MathTimedReceipt.CanReceiveAsync(db,owner,record.Gid,receivedAt)??await EssayAttemptClock.CanReceiveAsync(db,owner,record.Gid,receivedAt)??AllowsImageReceipt(record);
 
     internal static async Task<(RecordRow Record,RecordQuestionSnapshotRow Snapshot)> Resolve(QBankDbContext db,
         string owner,string recordGid,string questionGid,CancellationToken ct)
@@ -140,7 +140,7 @@ public static class PrivateAnswerPages
             throw Conflict("图片编号已使用或页序已修改");
         }
         if (record.Status!=SessionContract.RecordStatusOngoing || set?.FrozenAt>0) throw Conflict("已经交卷，不再接收图片");
-        var authority=await EssayAttemptClock.CanReceiveAsync(db,owner,record.Gid,now);
+        var authority=await MathTimedReceipt.CanReceiveAsync(db,owner,record.Gid,now)??await EssayAttemptClock.CanReceiveAsync(db,owner,record.Gid,now);
         if(authority==false)throw new PrivatePageException(409,"PRIVATE_PAGES_DEADLINE","服务器截止时间已到或会话已锁定");
         if(authority is null&&!AllowsImageReceipt(record))throw new PrivatePageException(409,"PRIVATE_PAGES_TIMING_UNSUPPORTED","计时会话尚未接入服务端截止时间，不能收取图片");
         if ((set?.Revision??0)!=baseRev) throw Conflict("原稿版本已变动");
@@ -389,14 +389,16 @@ public static class PrivateAnswerPages
     {
         var query=db.PrivateAnswerPageSets.AsNoTracking().Where(s=>s.AccountId==owner&&s.ExpectedPages>0);
         var attempts=db.EssayAttempts.AsNoTracking().Where(s=>s.AccountId==owner);
+        var math=db.MathTimedAttempts.AsNoTracking().Where(s=>s.AccountId==owner);
         if(!includeDeleted)
         {
             query=query.Where(s=>db.Records.Any(r=>r.AccountId==owner&&r.Gid==s.RecordGid));
             attempts=attempts.Where(s=>db.Records.Any(r=>r.AccountId==owner&&r.Gid==s.RecordGid));
+            math=math.Where(s=>db.Records.Any(r=>r.AccountId==owner&&r.Gid==s.RecordGid));
         }
-        if(recordGids is null)return await query.AnyAsync(ct)||await attempts.AnyAsync(ct);
+        if(recordGids is null)return await query.AnyAsync(ct)||await attempts.AnyAsync(ct)||await math.AnyAsync(ct);
         foreach(var chunk in recordGids.Where(g=>!string.IsNullOrWhiteSpace(g)).Distinct(StringComparer.Ordinal).Chunk(500))
-            if(await query.AnyAsync(s=>chunk.Contains(s.RecordGid),ct)||await attempts.AnyAsync(s=>chunk.Contains(s.RecordGid),ct))return true;
+            if(await query.AnyAsync(s=>chunk.Contains(s.RecordGid),ct)||await attempts.AnyAsync(s=>chunk.Contains(s.RecordGid),ct)||await math.AnyAsync(s=>chunk.Contains(s.RecordGid),ct))return true;
         return false;
     }
 

@@ -68,6 +68,7 @@
         <activity android:name=".ui.paper.PrivatePaperPracticeActivity" android:exported="false" />
         <activity android:name=".ui.essay.EssayPrivatePagesActivity" android:exported="false" />
         <activity android:name=".ui.essay.EssayStudyToolsActivity" android:exported="false" />
+        <activity android:name=".ui.math.MathTimedActivity" android:exported="false" android:windowSoftInputMode="adjustResize|stateUnchanged" />
         <activity android:name=".ui.essay.EssayLearningActivity" android:exported="false" android:windowSoftInputMode="adjustResize|stateUnchanged" />
         <!-- 补录答案：逐题填标准答案（键盘弹出时列表要能被顶上去） -->
         <activity

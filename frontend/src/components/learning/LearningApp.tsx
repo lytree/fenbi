@@ -33,6 +33,8 @@ import LearningExam from './LearningExam'
 import EssayCatalogPreview from '../editor/EssayCatalogPreview'
 import {essayCapability,essayPublishedPaperIds} from '../../features/learning/essay-client'
 import LearningReport from './LearningReport'
+import MathTimedWorkspace from './MathTimedWorkspace'
+import {mathCapability,sameMathSession} from '../../features/learning/math-receipt'
 
 import FullView from '../layout/FullView'
 import ClientModalHost from '../layout/ClientModalHost'
@@ -86,6 +88,7 @@ export default defineComponent({
     const paceEnabled=ref(false)
     const contrastEnabled=ref(false),contrastChecked=ref(false)
     const essayEnabled=ref(false),essayChecked=ref(false)
+    const mathEnabled=ref(false),mathOpen=ref(false)
     const essayPapers=ref<Set<string>>(new Set())
     let essayRequestGeneration=0
     const paceSetup=ref<{questions:Question[];title:string;options:LearningStartOptions&{paceRequested?:boolean;durationMin?:number}}>()
@@ -97,6 +100,8 @@ export default defineComponent({
       if (!hasSession()) return
       refreshRecovery()
       const namedSession = loadServerSession()
+      mathEnabled.value=false;mathOpen.value=false
+      if(namedSession)void mathCapability(namedSession).then(ok=>{if(sameMathSession(namedSession))mathEnabled.value=ok})
       if (namedSession) {void registerLearningClient(namedSession).catch(() => {});void paceCapability(namedSession).then(supported=>paceEnabled.value=supported)}
       essayEnabled.value=false;essayChecked.value=false;essayPapers.value=new Set()
       const essayGeneration=++essayRequestGeneration
@@ -275,6 +280,7 @@ export default defineComponent({
     const isPractice = computed(() => mainSection.value === 'practice' && learningRoute.view !== 'exam')
     const isReview = computed(() => mainSection.value === 'review')
     return () => {
+      if(mathOpen.value)return <MathTimedWorkspace onBack={()=>mathOpen.value=false}/>
       if (classicQuery.value) {
         return <FullView query={classicQuery.value} client onReturnToLibrary={() => {
           classicQuery.value = null
@@ -305,6 +311,7 @@ export default defineComponent({
             </nav>
             <div class="la-user">
               <LearningTransfer />
+              {mathEnabled.value&&!exam.open?<button class="ghost sm" title="数学限时正式作答" onClick={()=>mathOpen.value=true}>数学限时</button>:null}
 
               <span>{loadServerSession()?.identifier || '本地学习者'}</span>
               <button

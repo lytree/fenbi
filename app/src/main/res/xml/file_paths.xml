@@ -10,4 +10,5 @@
     <cache-path name="exports" path="exports/" />
     <cache-path name="print" path="print/" />
     <files-path name="study-recovery" path="study-recovery/" />
+    <cache-path name="math-camera-private" path="math-camera-private/" />
 </paths>

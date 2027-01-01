@@ -55,6 +55,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<EssayConfigurationDraftRow> EssayConfigurationDrafts => Set<EssayConfigurationDraftRow>();
     public DbSet<EssayConfigurationVersionRow> EssayConfigurationVersions => Set<EssayConfigurationVersionRow>();
     public DbSet<EssayAttemptRow> EssayAttempts => Set<EssayAttemptRow>();
+    public DbSet<MathTimedAttemptRow> MathTimedAttempts => Set<MathTimedAttemptRow>();
     public DbSet<EssayAnswerDraftRow> EssayAnswerDrafts => Set<EssayAnswerDraftRow>();
     public DbSet<EssayStudyDraftRow> EssayStudyDrafts => Set<EssayStudyDraftRow>();
     public DbSet<EssayRecitationCardRow> EssayRecitationCards => Set<EssayRecitationCardRow>();
@@ -115,6 +116,8 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         model.Entity<EssayConfigurationDraftRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<EssayConfigurationVersionRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<EssayAttemptRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<MathTimedAttemptRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<MathTimedAttemptRow>().HasIndex(a=>new{a.AccountId,a.ClientStartId}).IsUnique().HasDatabaseName("ux_math_attempt_start");
         model.Entity<EssayAnswerDraftRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<EssayStudyDraftRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<EssayRecitationCardRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);

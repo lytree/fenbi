@@ -91,6 +91,17 @@ public static class DatabaseSetup
             );
             CREATE UNIQUE INDEX IF NOT EXISTS ux_essay_attempt_start ON essay_attempts(account_id,client_start_id);
             """);
+        // Server-owned maths timed attempts; additive on SQLite and PostgreSQL.
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS math_timed_attempts(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                record_gid TEXT NOT NULL, client_start_id TEXT NOT NULL, paper_gid TEXT NOT NULL,
+                paper_revision INTEGER NOT NULL, paper_hash TEXT NOT NULL, selection_json TEXT NOT NULL,
+                started_at BIGINT NOT NULL, deadline_at BIGINT NOT NULL, submitted_at BIGINT NOT NULL,
+                revision INTEGER NOT NULL, PRIMARY KEY(account_id,record_gid)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_math_attempt_start ON math_timed_attempts(account_id,client_start_id);
+            """);
         // Private original binaries are isolated from ordinary media and JSON sync; both providers.
         db.Database.ExecuteSqlRaw("""
             CREATE TABLE IF NOT EXISTS private_answer_page_sets(

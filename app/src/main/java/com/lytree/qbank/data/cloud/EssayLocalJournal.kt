@@ -55,6 +55,9 @@ internal class EssayLocalJournal(private val context:Context,private val session
     fun saveStudy(record:String,q:String,d:StudyDraft){require(d.configRevision>0&&d.baseRev>=0)
         write(studyRef(record,q),JSONObject().put("configRevision",d.configRevision).put("baseRev",d.baseRev).put("document",d.document.json()))}
     fun clearStudyIf(record:String,q:String,d:StudyDraft)=synchronized(gate){if(study(record,q)==d)clear(studyRef(record,q))}
+    fun mathStart():JSONObject?=read("math-start")
+    fun preserveMathStart(j:JSONObject)=synchronized(gate){require(mathStart()?.let{it.toString()==j.toString()}!=false){"先核对上次数学启动"};write("math-start",j)}
+    fun clearMathStart(j:JSONObject)=synchronized(gate){if(mathStart()?.toString()==j.toString())clear("math-start")}
     fun pendingStart():EssayLearningClient.Start?=read("start")?.let(EssayLearningClient.Start::parse)
     fun preserveStart(s:EssayLearningClient.Start)=synchronized(gate){require(pendingStart().let{it==null||it==s}){"先核对上次启动请求，不能另建尝试"};write("start",s.json())}
     fun clearStart(s:EssayLearningClient.Start)=synchronized(gate){if(pendingStart()==s)clear("start")}
