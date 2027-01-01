@@ -94,7 +94,11 @@ try{
   const reviewRows=[];results.push({profile:pr.profile,record,answerRows,checked,reviewRows});
   fs.writeFileSync(path.join(out,'results.partial.json'),JSON.stringify({results,errors,screens},null,2))
   for(let i=0;i<group.length;i++){
-   const q=group[i];if(i>0){assert(await ev('(()=>{const b=Array.from(document.querySelectorAll("button[aria-label=\\"下一题\\"]")).find(x=>!x.disabled);if(!b)return false;b.click();return true})()'),'actual next report question '+q.id)}
+   const q=group[i]; const no=i+1;
+   await until('!!document.querySelector(".lr-grid-toggle")','report answer card');
+   assert(await ev('(()=>{const b=document.querySelector(".lr-grid-toggle");if(!b)return false;if(b.getAttribute("aria-expanded")!=="true")b.click();return true})()'),'open real report card '+q.id)
+   await until('!!document.querySelector("#lr-question-grid:not([hidden])")','report grid visible');
+   assert(await ev(`(()=>{const b=Array.from(document.querySelectorAll("#lr-question-grid button:not([hidden])")).find(x=>x.getAttribute("aria-label")?.startsWith(${JSON.stringify('第 '+no+' 题，')}));if(!b)return false;b.click();return true})()`),'select exact real report entry '+q.id)
    const reviewRow=`Array.from(document.querySelectorAll("article.lr-question")).find(a=>a.textContent.includes(${JSON.stringify('【'+q.id+'】')}))`
    await until(`!!(${reviewRow})&&(${reviewRow}).getAttribute("aria-current")==="step"&&!!(${reviewRow}).querySelector(".lr-comparison")`,'real current review '+q.id)
    assert(await ev(`(()=>{const a=${reviewRow};a.scrollIntoView({block:'start'});return !!a.querySelector('.lr-comparison')})()`),'review exact row '+q.id)
