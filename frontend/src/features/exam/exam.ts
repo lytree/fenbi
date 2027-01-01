@@ -199,12 +199,13 @@ export function matchItems(q: Question): { lefts: { id: string; text: string }[]
   return { lefts, rights }
 }
 
-/** 排序片段：优先读规格；没有就按标答里的 id 反推。 */
+/** Only explicit stable authored candidates, never infer options/order from the reference answer. */
 export function orderItems(q: Question): { id: string; text: string }[] {
-  const spec = responseSpec(q)
-  const items = specItems(spec.fragments)
-  if (items.length) return items
-  return parseOrderIds(q.answer).map((id) => ({ id, text: id }))
+  const spec=responseSpec(q),raw=spec.fragments
+  if(!Array.isArray(raw)||raw.length<2||raw.length>100||(spec.version!==undefined&&spec.version!==1)||(spec.kind!==undefined&&spec.kind!=='order')||(spec.expectedCount!==undefined&&spec.expectedCount!==0&&spec.expectedCount!==raw.length))return []
+  const items:{id:string;text:string}[]=[];const seen=new Set<string>()
+  for(const entry of raw){const v=specObject(entry);if(!v||typeof v.id!=='string'||!v.id.trim()||v.id!==v.id.trim()||seen.has(v.id))return [];const text=v.text??v.content;if(typeof text!=='string'||!text.trim())return [];seen.add(v.id);items.push({id:v.id,text})}
+  return items
 }
 
 /* ------------------------------------------------------------------ 作答状态 */
@@ -236,10 +237,10 @@ export function responseOf(q: Question): ExamResponse {
   return fresh
 }
 
-/** 页面默认排序仅供展示，未主动移动/确认前不写入 response.order。 */
+/** Only the actual selected order. The available bank is separate and never prefilled. */
 export function displayOrder(q:Question, resp:ExamResponse):string[] {
   const actual=resp.order.length ? resp.order : parseOrderIds(resp.text)
-  return actual.length ? actual.slice() : orderItems(q).map(x=>x.id)
+  return actual.slice()
 }
 
 /** 文本兼容旧记录，但空格分隔符本身不是作答。 */

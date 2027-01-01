@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { clozeStatusText, exam, expectedBlankCount, isClozeQuestion, matchItems, orderItems, displayOrder, fillAnswerText, responseSpec, type ExamResponse } from '../../features/exam/exam'
+import { clozeStatusText, exam, expectedBlankCount, isClozeQuestion, matchItems, fillAnswerText, responseSpec, type ExamResponse } from '../../features/exam/exam'
 import { renderInline } from '../../shared/render/markdown'
 import { toast } from '../../features/editor/paper-store'
 import type { Question } from '../../types'
@@ -13,6 +13,7 @@ import {
 import { numberInputPlaceholder } from '../../shared/domain/numberInput'
 import { isLongTextKind } from '../../shared/domain/spec'
 import GridPaperTextarea from './GridPaperTextarea'
+import OrderAnswerControl from './OrderAnswerControl'
 
 const isMulti = (t: string): boolean => t === 'multi' || t === 'uncertain'
 
@@ -83,23 +84,6 @@ export function useAnswerBlock(
   const clearPair = (q: Question, left: string) => {
     const r = responseOf(q)
     delete r.pairs[left]
-  }
-
-  const moveOrder = (q: Question, i: number, delta: number) => {
-    const r = responseOf(q)
-    if(locked(q))return
-    const to = i + delta
-    const next = displayOrder(q,r)
-    if (to < 0 || to >= next.length) return
-    const [item] = next.splice(i, 1)
-    next.splice(to, 0, item)
-    r.order = next
-    r.text = ''
-  }
-
-  const resetOrder = (q: Question) => {
-    if(locked(q))return
-    const r=responseOf(q);r.order=[];r.text=''
   }
 
   const isTF = (q: Question) => q.type === 'truefalse'
@@ -347,37 +331,7 @@ export function useAnswerBlock(
     )
   }
 
-  const OrderBlock = ({ q }: { q: Question }) => {
-    const r = responseOf(q)
-    const items = orderItems(q)
-    if (!items.length) {
-      return (
-        <textarea
-          class="exam-textarea"
-          rows={4}
-          value={r.text}
-          placeholder="按顺序填写片段 id，用逗号分隔"
-          onInput={(e) => { r.text = (e.target as HTMLTextAreaElement).value }}
-        ></textarea>
-      )
-    }
-    const labels = new Map(items.map((x) => [x.id, x.text]))
-    const shown=displayOrder(q,r)
-    return (
-      <div class="exam-order">
-        {shown.map((id, i) => (
-          <div class="exam-order-row" key={id}>
-            <span class="n">{i + 1}</span>
-            <span class="t">{labels.get(id) || id}</span>
-            <button class="ghost sm" disabled={locked(q) || i === 0} onClick={() => moveOrder(q, i, -1)}>↑</button>
-            <button class="ghost sm" disabled={locked(q) || i === shown.length - 1} onClick={() => moveOrder(q, i, 1)}>↓</button>
-          </div>
-        ))}
-        <button class="link-btn" disabled={locked(q)} onClick={()=>{r.order=shown.slice();r.text=''}}>使用当前顺序</button>
-        <button class="link-btn" disabled={locked(q)} onClick={() => resetOrder(q)}>恢复题面顺序（未答）</button>
-      </div>
-    )
-  }
+  const OrderBlock=({q}:{q:Question})=><OrderAnswerControl question={q} response={responseOf(q)} locked={locked(q)}/>
 
   const AnswerBlock = ({ q }: { q: Question }) => {
     if (q.type === 'single' || q.type === 'multi' || q.type === 'uncertain' || q.type === 'truefalse') {

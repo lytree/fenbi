@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   canShowAnswer, closeExam, confirmQuestion, confirmBatch, toggleBatchMode, clozeProgress, submitExam, exam, judgeChoiceImmediately, needsQuestionConfirmation,
-  responseOf, selectSheetQuestions, startConfiguredExam, startExam, displayOrder, isAnswered, judgeOne, userAnswerText, normalizedSubmissionResponse, newResponse, fillAnswerText,
+  responseOf, selectSheetQuestions, startConfiguredExam, startExam, displayOrder, orderItems, isAnswered, judgeOne, userAnswerText, normalizedSubmissionResponse, newResponse, fillAnswerText,
 } from '../features/exam/exam'
 import { blankQuestion, state } from '../store'
 import type { Question } from '../types'
@@ -175,12 +175,12 @@ describe('结构化答案未答语义',()=>{
     q.responseJson={fragments:[{id:'a',text:'甲'},{id:'b',text:'乙'}]}
     startExam([q],'排序空白',{preset:'paper_exam'})
     const r=responseOf(q)
-    expect(displayOrder(q,r)).toEqual(['a','b'])
+    expect(displayOrder(q,r)).toEqual([]);expect(orderItems(q).map(x=>x.id)).toEqual(['a','b'])
     expect(r.order).toEqual([])
     expect(isAnswered(q,r)).toBe(false)
     expect(judgeOne(q,r).earned).toBe(0)
     expect(userAnswerText(q,r)).toBe('')
-    r.order=displayOrder(q,r)
+    r.order=orderItems(q).map(x=>x.id)
     expect(isAnswered(q,r)).toBe(true)
     expect(judgeOne(q,r).earned).toBe(4)
     expect(userAnswerText(q,r)).toBe('a,b')

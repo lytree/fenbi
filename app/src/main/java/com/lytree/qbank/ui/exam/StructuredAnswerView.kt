@@ -10,6 +10,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.EditText
+import androidx.core.widget.doAfterTextChanged
+import com.lytree.qbank.engine.AuthoredStructuredItems
 import androidx.core.content.ContextCompat
 import com.lytree.qbank.R
 import com.lytree.qbank.data.model.AnswerState
@@ -191,10 +194,21 @@ class StructuredAnswerView(
         legacy: String,
         readOnly: Boolean
     ) {
-        val standard = ResponsePayloads.orderFromSummary(q.answer)
-        val fragments = spec?.fragments?.takeIf { it.isNotEmpty() }
-            ?: standard.map { ResponseItem(it, it) }
-        val initial = ResponsePayloads.order(state) ?: ResponsePayloads.orderFromSummary(legacy)
+        val fragments=AuthoredStructuredItems.read(q.responseJson,"fragments","order",checkCount=true)
+        val original=(state?.summary?.takeIf{it.isNotBlank()}?:legacy).ifBlank{ResponsePayloads.order(state)?.joinToString(",").orEmpty()}
+        val initial=ResponsePayloads.order(state)?:ResponsePayloads.orderFromSummary(original)
+        // Missing/invalid authored bank or unknown old IDs: preserve raw text, do not offer guessed choices.
+        if(fragments.isEmpty()||initial.distinct().size!=initial.size||initial.any{id->fragments.none{it.id==id}}||(original.isNotBlank()&&initial.isEmpty())){
+            addView(label(if(readOnly)"本次排序结果" else "按顺序填写片段编号（以逗号分隔）",13f,metaColor))
+            if(readOnly)addView(label(original.ifBlank{"未作答"},16f,textColor))
+            else addView(EditText(context).apply{
+                setTextColor(textColor);textSize=16f*fontScale;minLines=3;gravity=Gravity.TOP or Gravity.START
+                inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                contentDescription="排序文字作答";hint="片段编号";setText(original)
+                doAfterTextChanged{val text=it?.toString().orEmpty();onCommit?.invoke(text,text)}
+            })
+            return
+        }
         val editor = StructuredAnswerEditor(StructuredAnswerEditor.Type.ORDER, initialOrder = initial)
         val selected = initial.toMutableSet()
 
@@ -276,9 +290,9 @@ class StructuredAnswerView(
         addView(selectedTitle)
         addView(selectedBox)
         val availableTitle = label("待选片段", 14f, textColor)
-        addView(availableTitle)
-        addView(availableBox)
         if (!readOnly) {
+            addView(availableTitle)
+            addView(availableBox)
             addActions(
                 onUndo = { if (editor.undo()) { selected.clear(); selected.addAll(editor.order()); emit(); refresh() } },
                 onClear = {

@@ -7,7 +7,7 @@ import type { PropType, VNode } from 'vue'
 import {
   activeExamQuestions, autoNext, canShowAnswer, clozeStatusText, confirmQuestion, currentExamElapsedSec, exam,
   expectedBlankCount, isAnswered as isTextAnswered, isAutoJudgedChoice, isClozeQuestion, judgeChoiceImmediately, markExamPosition,
-  matchItems, needsQuestionConfirmation, orderItems, displayOrder, fillAnswerText, persistExamDraft, responseOf, responseSpec,
+  matchItems, needsQuestionConfirmation, fillAnswerText, persistExamDraft, responseOf, responseSpec,
   setAutoNext,
 } from '../../features/exam/exam'
 import type { Question } from '../../types'
@@ -23,6 +23,7 @@ import {
 } from '../../shared/domain/englishInput'
 import { numberInputPlaceholder } from '../../shared/domain/numberInput'
 import GridPaperTextarea from '../exam/GridPaperTextarea'
+import OrderAnswerControl from '../exam/OrderAnswerControl'
 import { renderInline, renderMaterial, renderStem } from '../../shared/render/markdown'
 import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml, questionLabel, hasChoiceOptions } from '../../shared/render/qview'
 import { api } from '../../shared/api/api'
@@ -397,17 +398,6 @@ export default defineComponent({
       void saveNow()
     }
 
-    const moveOrder = (q: Question, i: number, delta: number) => {
-      const r = responseOf(q)
-      const target = i + delta
-      const next = displayOrder(q,r)
-      if (target < 0 || target >= next.length) return
-      ;[next[i], next[target]] = [next[target], next[i]]
-      r.order = next
-      r.text = ''
-      void saveNow()
-    }
-
     const doConfirm = (q: Question) => {
       confirmQuestion(q)
       void saveNow()
@@ -763,29 +753,7 @@ export default defineComponent({
           </div>
         )
       }
-      if (q.type === 'order') {
-        if (!orderItems(q).length) return <textarea class="le-textarea" rows={5} value={r.text} disabled={locked} placeholder="按顺序填写片段编号（以逗号分隔）" onInput={e=>{r.text=(e.target as HTMLTextAreaElement).value;scheduleSave()}} />
-        const shown=displayOrder(q,r)
-        return (
-          <div class="le-order">
-            {shown.map((id, i) => {
-              const item = orderItems(q).find((x) => x.id === id)
-              return (
-                <div class="le-order-row" key={id}>
-                  <b>{i + 1}</b>
-                  <span innerHTML={renderInline(item?.text ?? id)}></span>
-                  <span class="le-order-ops">
-                    <button aria-label={`上移第 ${i + 1} 项`} disabled={locked || i === 0} onClick={() => moveOrder(q, i, -1)}>↑</button>
-                    <button aria-label={`下移第 ${i + 1} 项`} disabled={locked || i === shown.length - 1} onClick={() => moveOrder(q, i, 1)}>↓</button>
-                  </span>
-                </div>
-              )
-            })}
-            <button class="ghost le-use-order" disabled={locked} onClick={()=>{r.order=shown.slice();r.text='';void saveNow()}}>使用当前顺序</button>
-            <button class="ghost le-reset-order" disabled={locked} onClick={()=>{r.order=[];r.text='';void saveNow()}}>恢复题面顺序（未答）</button>
-          </div>
-        )
-      }
+      if(q.type==='order') return <OrderAnswerControl question={q} response={r} locked={locked} onChange={instant=>{if(instant)void saveNow();else scheduleSave()}}/>
       return longTextBlock(q, r.text, (value) => { r.text = value }, locked, {
         labelBase: questionLabel(q, TYPE_LABEL[q.type]),
         withPrivateUpload: true,

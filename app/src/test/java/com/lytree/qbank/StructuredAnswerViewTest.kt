@@ -91,7 +91,7 @@ class StructuredAnswerViewTest {
         assertEquals(listOf("f2", "f1"), payload)
 
         // 回收/重绑到另一题再回来，不保留旧 View 或旧片段。
-        view.bind(q.copy(id = 33, responseJson = spec.copy(fragments = listOf(ResponseItem("x", "另一"))).toJson().toString()), null, "", false)
+        view.bind(q.copy(id = 33, responseJson = spec.copy(expectedCount = 2, fragments = listOf(ResponseItem("x", "另一"), ResponseItem("y", "再一"))).toJson().toString()), null, "", false)
         assertTrue(allText(view).any { it.text?.toString() == "＋ 另一" })
     }
 
@@ -124,5 +124,23 @@ class StructuredAnswerViewTest {
         val view = StructuredAnswerView(context)
         view.bind(q, AnswerState.order(34, listOf("a", "b")), "a,b", true)
         assertTrue(allText(view).none { it.text?.toString() in setOf("上移", "下移", "移除", "撤销", "全部清除") })
+    }
+
+    @Test fun old_order_without_reliable_bank_uses_only_user_text(){
+        val q=Question(id=36,type=QuestionType.ORDER,answer="secret2,secret1",stem="Legacy order")
+        val view=StructuredAnswerView(context)
+        var commits=0;var got:Any?=null
+        view.onCommit={p,_->commits++;got=p}
+        view.bind(q,null,"",false)
+        assertEquals(0,commits)
+        assertTrue(allText(view).none{it.text.toString().contains("secret")})
+        val field=allText(view).filterIsInstance<android.widget.EditText>().single()
+        assertEquals("",field.text.toString());field.setText("my2,my1")
+        assertEquals("my2,my1",got)
+        view.bind(q,AnswerState.text(36,"my2,my1",AnswerState.KIND_ORDER),"my2,my1",false)
+        assertEquals("my2,my1",allText(view).filterIsInstance<android.widget.EditText>().single().text.toString())
+        view.bind(q,AnswerState.order(36,listOf("old2","old1")),"old2,old1",true)
+        assertTrue(allText(view).none{it is android.widget.EditText||it.text.toString().contains("secret")})
+        assertTrue(allText(view).any{it.text.toString()=="old2,old1"})
     }
 }
