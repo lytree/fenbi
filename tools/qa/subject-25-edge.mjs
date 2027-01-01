@@ -59,8 +59,12 @@ try{
   const answerRows=[]
   for(const q of group){
    const sel=`Array.from(document.querySelectorAll(".le-question")).find(a=>a.querySelector(".le-stem")?.textContent.includes(${JSON.stringify('【'+q.id+'】')}))`
-   // Single-reading mode can have one mounted question; advance with actual navigation if needed.
-   if(!await ev('!!('+sel+')')){await wait(()=>ev('!!('+sel+')'),'question '+q.id)}
+   // Material-run mode mounts only the current material group. Use the actual answer card for every ID.
+   const n=group.indexOf(q)+1;
+   assert(await ev('(()=>{const b=document.querySelector(".le-dock-open");if(!b||b.disabled)return false;b.click();return true})()'),'open actual answer card '+q.id)
+   await until('!!document.querySelector(".le-sheet-grid")','answer card '+q.id)
+   assert(await ev(`(()=>{const b=Array.from(document.querySelectorAll(".le-sheet-grid .le-cell")).find(x=>x.getAttribute("aria-label")?.startsWith(${JSON.stringify('第 '+n+' 题，')}));if(!b||b.disabled)return false;b.click();return true})()`),'jump actual question '+q.id)
+   await until('!!('+sel+')','question '+q.id)
    await wait(()=>ev(`(()=>{const a=${sel};return !!a&&!!a.querySelector("textarea:not([disabled]),input:not([disabled]),.le-option:not([disabled]),.le-match button:not([disabled]),.le-order button:not([disabled])")})()`),"enabled answer control "+q.id);const entered=await ev(`(()=>{const a=${sel};if(!a)return false;a.scrollIntoView({block:'center'});const s=${JSON.stringify(q)};const put=(el,v)=>{if(!el||el.disabled)return false;el.focus();el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.blur();return true};
     if(s.type==='subjective')return put(a.querySelector('textarea:not(.le-scratch-input)'),s.user);
     if(s.type==='fill'){const fields=Array.from(a.querySelectorAll('.le-blank input'));const vals=s.structuredAnswer||[s.user];return fields.length===vals.length&&fields.every((x,i)=>put(x,vals[i]))}
@@ -74,9 +78,7 @@ try{
    assert(await ev(`(()=>{const a=${sel};return !!a&&a.scrollWidth<=a.clientWidth+1&&!a.querySelector('.le-solution')})()`),'exam no row overflow and no solution '+q.id)
    await shot(q.id+'-answer')
    answerRows.push(q.id)
-   if(group.indexOf(q)<group.length-1&&await ev('document.querySelector(".learning-exam").classList.contains("reading-single")')){
-    assert(await ev('(()=>{const b=document.querySelector(".le-footer-next");if(!b||b.disabled)return false;b.click();return true})()'));await sleep(300)
-   }
+
   }
   const cardState=await ev('document.querySelector(".le-dock-open")?.getAttribute("aria-label")||document.querySelector(".le-pager")?.innerText')
   assert(new RegExp('已答 '+group.length+'( 题|$)').test(cardState),'actual answered count '+cardState)
@@ -89,7 +91,10 @@ try{
   // Visit each actual report position (not a component mock) and capture read-only comparison.
   for(let i=0;i<group.length;i++){
    const q=group[i];await c('Page.navigate',{url:base+'/client/?view=report&record='+encodeURIComponent(record)+'&q='+(i+1)})
-   await until(`Array.from(document.querySelectorAll(".lr-question,[class*=lr-comparison]")).some(x=>x.textContent.includes("【"+${JSON.stringify(q.id)}+"】"))||document.body.innerText.includes("【"+${JSON.stringify(q.id)}+"】")&&!!document.querySelector(".lr-comparison")`,'real review '+q.id)
+   const reviewRow=`Array.from(document.querySelectorAll("article.lr-question")).find(a=>a.textContent.includes(${JSON.stringify('【'+q.id+'】')}))`
+   await until(`!!(${reviewRow})&&(${reviewRow}).getAttribute("aria-current")==="step"&&!!(${reviewRow}).querySelector(".lr-comparison")`,'real current review '+q.id)
+   assert(await ev(`(()=>{const a=${reviewRow};a.scrollIntoView({block:'start'});return !!a.querySelector('.lr-comparison')})()`),'review exact row '+q.id)
+   await sleep(180)
    await shot(q.id+'-review')
   }
   results.push({profile:pr.profile,record,answerRows,checked})
