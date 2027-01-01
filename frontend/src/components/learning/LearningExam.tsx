@@ -1,3 +1,5 @@
+import {chineseMaterialReadingKey,getChineseMaterialReadingPosition,saveChineseMaterialReadingPosition} from '../../shared/domain/chinese-material-reading'
+import {loadServerSession} from '../../shared/api/server-api'
 import {poemProjection} from '../../shared/domain/poem-inline'
 import PoemInlineControl from '../exam/PoemInlineControl'
 import {clozeChoices,compatibleClozeValues} from '../../shared/domain/cloze-choices'
@@ -133,6 +135,7 @@ export default defineComponent({
     }
     const dockPanel = ref<HTMLElement | null>(null)
     const materialPanel = ref<HTMLElement | null>(null)
+    let openMaterialReadingKey = ""
     const zoomPanel = ref<HTMLElement | null>(null)
     const zoomClose = ref<HTMLElement | null>(null)
     const returnFocus = ref<HTMLElement | null>(null)
@@ -257,6 +260,18 @@ export default defineComponent({
       if(paceRuntime.enabled&&!learningSubmit.frozen)void checkpointPace()
     }
 
+    function currentMaterialReadingKey():string {
+      const q=question.value
+      if(!q)return ""
+      const owner=loadServerSession()
+      const identity=owner?JSON.stringify([owner.baseUrl,owner.accountId||owner.identifier]):location.origin+":local"
+      return chineseMaterialReadingKey(identity,exam.sessionId,questionGidOf(q)||String(q._uid),q.material,exam.paperProfile,q.subject??"")
+    }
+    function rememberMaterialReading(){
+      if(!materialOpen.value||!openMaterialReadingKey||openMaterialReadingKey!==currentMaterialReadingKey())return
+      const body=materialPanel.value?.querySelector<HTMLElement>(".le-material-body")
+      if(body){try{saveChineseMaterialReadingPosition(localStorage,openMaterialReadingKey,body.scrollTop)}catch{/* optional local storage */}}
+    }
     const go = (target: number, focus = true) => {
       if(editsLocked())return
       const count = questions().length
@@ -264,6 +279,7 @@ export default defineComponent({
       const next = Math.max(0, Math.min(count - 1, target))
       const play = motion.prepare(index.value, next)
       if (focus) prepareQuestionScroll()
+      rememberMaterialReading()
       markExamPosition(next)
       dockOpen.value = false
       materialOpen.value = false
@@ -289,7 +305,7 @@ export default defineComponent({
         dockModule.value = 'all'
         dockOpen.value = true
       }
-      else materialOpen.value = true
+      else {openMaterialReadingKey=currentMaterialReadingKey();materialOpen.value = true}
       void nextTick(() => {
         const panel = kind === 'dock' ? dockPanel.value : materialPanel.value
         const current = kind === 'dock'
@@ -301,6 +317,10 @@ export default defineComponent({
         } else {
           panel?.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')?.focus()
         }
+        if(kind==="material"&&materialOpen.value&&openMaterialReadingKey&&openMaterialReadingKey===currentMaterialReadingKey()){
+          const body=materialPanel.value?.querySelector<HTMLElement>(".le-material-body")
+          if(body){try{body.scrollTop=getChineseMaterialReadingPosition(localStorage,openMaterialReadingKey)}catch{/* optional local storage */}}
+        }
       })
     }
 
@@ -310,6 +330,7 @@ export default defineComponent({
     }
 
     const closeOverlays = () => {
+      rememberMaterialReading()
       dockOpen.value = false
       materialOpen.value = false
       closeZoom(false)
@@ -495,10 +516,12 @@ export default defineComponent({
     }
     const onOnline = () => { if (!exam.submitted) scheduleSave();if(paceRuntime.enabled&&!learningSubmit.frozen)void checkpointPace() }
     const onVisibility = () => {
+      if(document.visibilityState==='hidden')rememberMaterialReading()
       if(paceRuntime.enabled&&!learningSubmit.frozen){updatePaceTarget();void checkpointPace()}
       if (document.visibilityState === 'hidden' && !exam.submitted&&!learningSubmit.frozen) void saveNow()
     }
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      rememberMaterialReading()
       if(paceRuntime.enabled&&!exam.submitted&&!learningSubmit.frozen){transitionPace(null);void checkpointPace()}
       if (exam.open && !exam.submitted && exam.settings.createsRecord &&
           (saveState.value === 'saving' || saveState.value === 'error' || !!draftTimer || (paceRuntime.enabled&&paceRuntime.status==='unconfirmed'))) {
@@ -546,6 +569,7 @@ export default defineComponent({
     })
 
     onBeforeUnmount(() => {
+      rememberMaterialReading()
       if(paceInterval)window.clearInterval(paceInterval)
       if(paceTickInterval)window.clearInterval(paceTickInterval)
       if(paceRuntime.enabled){transitionPace(null);releasePace()}
