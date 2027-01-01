@@ -60,7 +60,7 @@ describe('LearningReport 连续复盘导航', () => {
     api.record.mockResolvedValue(record)
     wrapper = mount(LearningReport, {
       attachTo: document.body,
-      props: { initialGid: 'record-1', onBack: vi.fn(), onPractice: vi.fn() },
+      props: { initialGid: record.gid, onBack: vi.fn(), onPractice: vi.fn() },
     })
     await flushPromises()
     await nextTick()
@@ -101,6 +101,17 @@ describe('LearningReport 连续复盘导航', () => {
       const w=await mountReport([{...answer(0,false),type:'fill',responseJson:{kind:'number',unit:'cm',unitRequired:true}}])
       expect(w.find('[aria-label="冻结数值判分配置"]').exists()).toBe(false)
     } finally {record.status=previous.status;record.submittedAt=previous.submittedAt}
+  })
+  it('普通已交卷只读草稿纸默认折叠，保持原文字，不渲染为HTML或计分',async()=>{
+    const state={text:'B',blanks:[],pairs:{},order:[],scratch:'  2 + 2\n<em>4</em>  '},before={...record}
+    Object.assign(record,{gid:'web-session',clientSessionId:'session',status:'done',scope:'paper',gradingVersion:'web-local-v1',sourceKey:''})
+    try {
+      const w=await mountReport([{...answer(0,true),gradingVersion:'web-local-v1',answerState:state},{...answer(1,false),gradingVersion:'web-local-v1',answerState:{...state,scratch:'other'},hasSnapshot:false}])
+      const rows=w.findAll('[aria-label="交卷时草稿纸"]');expect(rows).toHaveLength(1)
+      expect((rows[0].element as HTMLDetailsElement).open).toBe(false);expect(rows[0].get('summary').text()).toContain('不计分')
+      expect(rows[0].get('pre').element.textContent).toBe(state.scratch);expect(rows[0].find('em').exists()).toBe(false);expect(rows[0].find('textarea').exists()).toBe(false)
+      expect(record.answers[0].earned).toBe(2);expect(record.answers[0].answerState).toEqual(state)
+    } finally {Object.assign(record,before);delete (record as LearningRecord).sourceKey}
   })
   it('中心自动判分 rev2 不冒充人工修订，真实人工评分仍显示', async () => {
     const w = await mountReport([

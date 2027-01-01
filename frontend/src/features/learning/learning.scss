@@ -473,6 +473,7 @@
 .le-result.is-pending { background: var(--info-bg); color: var(--info-text); }
 .le-analysis,
 .lr-analysis { margin-top: 18px; line-height: 1.85; }
+.lr-frozen-scratch pre { margin:8px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; color:var(--text); }
 .le-analysis h4,
 .lr-analysis h4,
 .lr-rubric h4 { margin: 0 0 8px; font-size: 13px; color: var(--ink-deep); }
