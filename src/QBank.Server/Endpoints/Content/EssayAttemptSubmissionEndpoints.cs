@@ -98,7 +98,7 @@ public static class EssayAttemptSubmissionEndpoints
         });
         return app;
     }
-    private sealed record QuestionView(string QuestionGid,int Position,string Stem,string Material,string Kind,int MinWords,int MaxWords,int FullCentipoints);
+    private sealed record QuestionView(string QuestionGid,int Position,string Stem,string Material,string Kind,int MinWords,int MaxWords,int FullCentipoints,string? FormatHint);
     private static async Task<List<QuestionView>> QuestionViews(QBankDbContext db,EssayAttemptRow row)
     {
         var version=await db.EssayConfigurationVersions.AsNoTracking().SingleOrDefaultAsync(v=>
@@ -117,7 +117,7 @@ public static class EssayAttemptSubmissionEndpoints
             using var content=JsonDocument.Parse(q.ContentJson);
             // Explicit public fields only; private rubric/reference answers are never returned by study draft APIs.
             result.Add(new(q.QuestionGid,q.Position,Api.Text(content.RootElement,"stem"),Api.Text(content.RootElement,"material"),
-                c.Kind,c.MinWords,c.MaxWords,c.FullCentipoints));
+                c.Kind,c.MinWords,c.MaxWords,c.FullCentipoints,c.FormatHint));
         }
         return result;
     }
