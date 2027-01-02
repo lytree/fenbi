@@ -69,6 +69,7 @@
 
     <!-- 顶栏：内容高 44dp，状态栏高度由 FbTitleBar 并入 padding -->
     <dimen name="fb_bar_h">44dp</dimen>
+    <dimen name="fb_compact_bar_h">40dp</dimen>
     <!-- 悬浮工具条和题卡顶部预留共用高度。 -->
     <dimen name="fb_ink_bar_h">34dp</dimen>
     <!-- 答题页顶栏：比通用标题栏（44dp）再矮一档，给卷面多留一行题干 -->

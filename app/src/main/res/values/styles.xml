@@ -696,6 +696,21 @@
         <item name="android:textSize">@dimen/fb_text_body_sm</item>
     </style>
 
+    <style name="PaperMenuItem">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_columnWeight">1</item>
+        <item name="android:layout_gravity">fill_horizontal</item>
+        <item name="android:background">?attr/selectableItemBackground</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingTop">@dimen/fb_space_12</item>
+        <item name="android:paddingBottom">@dimen/fb_space_12</item>
+        <item name="android:drawablePadding">@dimen/fb_space_4</item>
+        <item name="android:textColor">@color/fb_text_title</item>
+        <item name="android:textSize">@dimen/fb_text_item_sub</item>
+    </style>
+
     <!-- 每个工具保留 42dp 基础宽度，均分剩余空间，窄屏可横向滚动。 -->
     <style name="FbInkIcon">
         <item name="android:layout_width">42dp</item>

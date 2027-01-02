@@ -26,6 +26,7 @@ import com.lytree.qbank.data.offline.PaperDownloads
 import com.lytree.qbank.databinding.FragmentListBinding
 import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
+import com.lytree.qbank.ui.MainActivity
 import com.lytree.qbank.ui.widget.FbDialog
 import com.lytree.qbank.ui.Refreshable
 import com.lytree.qbank.ui.search.QuestionSearchActivity
@@ -73,14 +74,10 @@ class PaperListFragment : Fragment(), Refreshable {
     private val roots get() = if (local) localRoots else remoteRoots
     private fun visiblePapers() = roots.flatMap(::subtreePapers)
 
-    /** 归档的组：默认不在树上，点顶栏「归档」才列出来（可恢复） */
+    /** 已归档的组只在练习菜单里显示，可恢复。 */
     private var archivedSets: List<PaperSet> = emptyList()
-
-    /** 顶栏「归档」动作，归档数量变了要改文案 */
-    private var archiveAction: android.widget.TextView? = null
-
-    /** 顶栏「下载」动作：非选择态进入多选，选择态提交所选范围 */
-    private var downloadAction: android.widget.TextView? = null
+    private var paperMenu: PaperMenuDialog? = null
+    private var downloadAction: TextView? = null
 
     /** 进行中的下载任务，按 paper gid 索引；状态变化只重排列表，不再查库 */
     private var downloadTasks: Map<String, DownloadTask> = emptyMap()
@@ -100,16 +97,11 @@ class PaperListFragment : Fragment(), Refreshable {
         @Suppress("DEPRECATION")
         restoredList=savedInstanceState?.getParcelable("v4_list")
         savedInstanceState?.getInt("v4_filter",R.id.filterAll)?.let { binding.studyFilter.check(it) }
-        binding.titleBar.usePageTitleStyle()
+        binding.titleBar.usePageTitleStyle(compact = true)
+        binding.titleBar.setBackgroundResource(R.color.fb_page_bg)
         binding.studyFilter.setOnCheckedChangeListener { _, _ -> render() }
         binding.titleBar.setTitle("练习")
-        archiveAction = binding.titleBar.addTextAction(getString(R.string.action_archive)) {
-            if (selecting) exitSelection() else showArchivedSets()
-        }
-        downloadAction = binding.titleBar.addTextAction(getString(R.string.action_download)) {
-            onDownloadAction()
-        }
-        binding.titleBar.addIconAction(R.drawable.ic_search, "题目检索") { openQuestionSearch() }
+        showPaperActions()
 
         binding.list.layoutManager = LinearLayoutManager(requireContext())
         binding.list.adapter = adapter
@@ -242,19 +234,31 @@ class PaperListFragment : Fragment(), Refreshable {
         render()
     }
 
+    private fun showPaperActions() {
+        downloadAction = null
+        binding.titleBar.clearActions()
+        binding.titleBar.addPaperAction(R.drawable.ic_paper_search, "题目检索", ::openQuestionSearch)
+        binding.titleBar.addPaperAction(R.drawable.ic_paper_menu, getString(R.string.paper_menu)) {
+            val menu = PaperMenuDialog(requireActivity() as MainActivity, ::showArchivedSets, ::onDownloadAction)
+            paperMenu = menu
+            menu.setOnDismissListener { if (paperMenu === menu) paperMenu = null }
+            menu.update(archivedSets.size, !local && roots.isNotEmpty())
+            menu.show()
+        }
+    }
+
     private fun updateTitleActions() {
-        archiveAction?.text = if (selecting) {
-            "取消"
-        } else if (archivedSets.isEmpty()) {
-            getString(R.string.action_archive)
-        } else {
-            getString(R.string.action_archive_count, archivedSets.size)
+        paperMenu?.update(archivedSets.size, !local && roots.isNotEmpty())
+        if (!selecting) {
+            if (downloadAction != null) showPaperActions()
+            return
         }
-        downloadAction?.text = if (selecting) {
-            "下载(${selectedPapers.size})"
-        } else {
-            getString(R.string.action_download)
+        if (downloadAction == null) {
+            binding.titleBar.clearActions()
+            binding.titleBar.addTextAction(getString(R.string.action_cancel), ::exitSelection)
+            downloadAction = binding.titleBar.addTextAction("", ::onDownloadAction)
         }
+        downloadAction?.text = "下载(${selectedPapers.size})"
     }
 
     private fun togglePaperSelection(paper: Paper) {
@@ -721,7 +725,7 @@ class PaperListFragment : Fragment(), Refreshable {
         )
     }
 
-    /** 归档一整组：数据一点不动，只是首页默认不显示，顶栏「归档」里随时能恢复 */
+    /** 归档只隐藏分组，练习菜单中可恢复。 */
     private fun archiveSet(set: PaperSet) {
         db.setPaperSetArchived(set.id, true)
         collapsed.remove(adapter.keyOf(set))
@@ -779,7 +783,7 @@ class PaperListFragment : Fragment(), Refreshable {
         }
     }
 
-    /** 顶栏「归档」：列出已归档的组，选一组确认恢复 */
+    /** 列出已归档的组，选一组确认恢复 */
     private fun showArchivedSets() {
         if (archivedSets.isEmpty()) {
             FbDialog.alert(
@@ -950,7 +954,6 @@ class PaperListFragment : Fragment(), Refreshable {
         style(binding.localPapers, local)
         style(binding.remotePapers, !local)
         updateTitleActions()
-        downloadAction?.visibility = if (local || roots.isEmpty()) View.GONE else View.VISIBLE
         binding.emptyBox.visibility = if (roots.isEmpty()) View.VISIBLE else View.GONE
         val archivedOnly = local && localRoots.isEmpty() && remoteRoots.isEmpty() && archivedSets.isNotEmpty()
         val loading = !local && catalogLoading && catalogGids == null
@@ -1046,6 +1049,9 @@ class PaperListFragment : Fragment(), Refreshable {
     }
 
     override fun onDestroyView() {
+        paperMenu?.dismiss()
+        paperMenu = null
+        downloadAction = null
         super.onDestroyView()
         catalogLoading = false
         catalogGids = null

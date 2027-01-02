@@ -118,8 +118,16 @@ class FbTitleBar @JvmOverloads constructor(
         }
     }
 
-    /** Tab 页：左对齐 20sp 大标题（参考应用首页口径），并默认隐藏返回键 */
-    fun usePageTitleStyle(marginStart: Int = 16) {
+    /** Tab 页左对齐，默认隐藏返回键。紧凑模式给下方的筛选栏留出空间。 */
+    fun usePageTitleStyle(marginStart: Int = 16, compact: Boolean = false) {
+        if (compact) {
+            baseHeight = resources.getDimensionPixelSize(R.dimen.fb_compact_bar_h)
+            layoutParams = layoutParams.apply { height = baseHeight + paddingTop }
+            actions.layoutParams = (actions.layoutParams as LayoutParams).apply {
+                marginEnd = (marginStart * density).toInt() - resources.getDimensionPixelSize(R.dimen.fb_space_4)
+            }
+            showDivider(false)
+        }
         val lp = tvTitle.layoutParams as LayoutParams
         lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
         lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -130,7 +138,7 @@ class FbTitleBar @JvmOverloads constructor(
         tvTitle.setPadding(0, 0, 0, 0)
         tvTitle.setTextSize(
             TypedValue.COMPLEX_UNIT_PX,
-            resources.getDimension(R.dimen.fb_text_page_title)
+            resources.getDimension(if (compact) R.dimen.fb_text_bar_title else R.dimen.fb_text_page_title)
         )
         btnBack.visibility = View.GONE
         pageTitleMarginStart = (marginStart * density).toInt()

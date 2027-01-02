@@ -266,7 +266,13 @@
     <string name="material_sheet_question_hint">左右滑动切换小题</string>
 
     <string name="empty_papers">还没有试卷，导入一份 Excel（.xlsx）就能开练：每个文件成一个标题，有几个工作表就建几份卷</string>
-    <string name="empty_papers_archived">试卷都在「归档」里了。点右上角「归档」选一组恢复，题目和作答记录都还在</string>
+    <string name="empty_papers_archived">试卷都在「归档」里了。打开右上角菜单，点「归档」选一组恢复，题目和作答记录都还在</string>
+    <string name="paper_menu">练习菜单</string>
+    <string name="paper_menu_scores">练习成绩</string>
+    <string name="paper_menu_history">练习历史</string>
+    <string name="paper_menu_wrong">我的错题</string>
+    <string name="paper_menu_favorite">我的收藏</string>
+    <string name="paper_menu_download">批量下载</string>
     <string name="empty_paper_questions">这份试卷暂无题目</string>
     <string name="empty_records">还没有考试记录</string>
 

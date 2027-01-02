@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp" android:height="28dp"
+    android:viewportWidth="28" android:viewportHeight="28">
+    <path
+        android:pathData="M12.5,25 A11,11 0,1 1,19,23.8 L19.8,20"
+        android:strokeColor="@color/fb_text_title"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:strokeWidth="1.8" />
+    <path
+        android:pathData="M14,10 V15 H18"
+        android:strokeColor="@color/fb_info"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:strokeWidth="2" />
+</vector>
