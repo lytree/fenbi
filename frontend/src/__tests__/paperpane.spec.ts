@@ -173,6 +173,10 @@ describe('独立整卷预览', () => {
   })
   it('只在真实已发布卷提供独立正式版链接，Esc 退出且不发布', async () => {
     state.paper!.sheets[0].serverGid = 'stable-paper'
+    state.paper!.publishBase = {
+      gid: 'stable-set', libraryGid: 'stable-library', rev: 1,
+      papers: [{ gid: 'stable-paper', rev: 1, publication: 'locked', questions: [] }],
+    }
     const close = vi.fn()
     const wrapper = mount(PaperPreviewPage, { attachTo: document.body, props: { onClose: close } })
     try {

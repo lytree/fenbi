@@ -192,3 +192,28 @@
   .paper-preview-page .whole-preview-bar :is(button,a) { min-height: 44px; min-width: 44px; }
   .wb-whole-preview { min-height: 44px; min-width: 44px; }
 }
+/* The standalone preview keeps its existing fullmain scroll host and bottom
+   question dock. Only the actual split-material view supplies this index. */
+.paper-preview-page .preview-material-layout{
+  width:100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;
+  > .ppane.paper{min-width:0;overflow:visible;padding:0 0 72px}
+  &.is-wide-index{grid-template-columns:220px minmax(0,1fr);align-items:start}
+}
+.paper-preview-page .preview-material-index{
+  min-width:0;align-self:start;color:var(--text);background:var(--bg-container);
+  border:1px solid var(--border-secondary);border-radius:var(--radius-lg);padding:10px;
+  h2{font-size:14px;margin:2px 4px 8px;display:flex;align-items:center;justify-content:space-between}
+  h2 small{font-weight:400;color:var(--text-secondary)}
+}
+.paper-preview-page .is-wide-index > .preview-material-index{
+  position:sticky;top:0;max-height:calc(100vh - 108px);overflow:auto;overscroll-behavior:contain;
+}
+.paper-preview-page .preview-material-index-list{list-style:none;padding:0;margin:0;display:grid;gap:6px}
+.paper-preview-page .preview-material-index :is(button){
+  width:100%;text-align:start;color:var(--text);background:var(--bg-container);
+  border:1px solid var(--border-secondary);border-radius:8px;min-height:40px;padding:8px;
+}
+.paper-preview-page .preview-material-index-item{display:grid;gap:4px;overflow-wrap:anywhere}
+.paper-preview-page .preview-material-index-item :is(small,span){color:var(--text-secondary);font-size:12px}
+.paper-preview-page .preview-material-index-item.active{border-color:var(--primary);background:var(--primary-bg)}
+.paper-preview-page .preview-material-index button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
