@@ -21,6 +21,6 @@
 
 ## 证据
 
-- Library: libfile_fde3_f-499293d771048191b9d4f907f1887d8d_3ff19058bffc8191853cb2dd5fdfac3b 
+- Library: libfile_fde3_f-499293d771048191b9d4f907f1887d8d_3ff19058bffc8191853cb2dd5fdfac3b
 - ZIP raw-editor-candidate-actual-acceptance-complete.zip，365870 字节、30 项；SHA256 17573587E9EF37E6916E08F7231CD7E6BA1B53CB4040D14D1CDB05C604FC9893。含准确源码/资产清单、两次初始失败证明、最终真实 JSON/API/两图、关停、测试及生产构建日志；不含数据库、浏览器 profile 或真实账号凭据。
 - 目前未重跑 Android/桌面、全量 109 或正式版服务；合法 locked/download 仅组件合成矩阵验证。
