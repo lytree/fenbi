@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  answerStatus, filterReportAnswers, formatDuration, mergeLearningChanges,
+  answerStatus, answerToQuestion, filterReportAnswers, formatDuration, mergeLearningChanges,
   parseRubric, remainingExamSeconds, summarizeLearningRecord, isHumanRevised,
 } from '../features/learning/learning-model'
 import type { LearningAnswer, LearningRecord } from '../features/learning/learning-model'
@@ -187,4 +187,16 @@ describe('incremental grading merge', () => {
     expect(result.touched).toBe(false)
     expect(result.record.answers[0].earned).toBe(1)
   })
+})
+
+it('does not regrade or rewrite a previously incorrect raw judge historical snapshot', () => {
+  const old = normalizeLearningAnswer({
+    questionGid: 'synthetic-legacy-judge', questionSnapshot: { type: 'judge', answer: 'A', stem: 'synthetic' },
+    snapshotVersion: 1, snapshotFingerprint: 'old-fp', userAnswer: 'A',
+    correct: false, earned: 0, full: 2, gradingSource: 'web_self', gradingVersion: 'web-local-v1',
+  })
+  expect(old).toMatchObject({ type: 'judge', userAnswer: 'A', correct: false, earned: 0, full: 2, hasSnapshot: true, snapshotFingerprint: 'old-fp' })
+  expect(answerToQuestion(old).type).toBe('judge')
+  expect(answerStatus(old)).toBe('wrong')
+  expect(summarizeLearningRecord(record([old], { score: 0, fullScore: 2, correctRate: 0 }))).toMatchObject({ correct: 0, wrong: 1, correctRate: 0 })
 })

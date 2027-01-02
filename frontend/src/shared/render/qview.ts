@@ -28,7 +28,9 @@ export interface OptionMark {
   userKeys: string[]
 }
 
-const isTF = (t: string): boolean => t === 'truefalse' || t === 'judge'
+/** Exact wire alias only. Keep original type on questions and persisted snapshots. */
+export const isJudgeQuestionType = (t: string): boolean => t === 'truefalse' || t === 'judge'
+const isTF = isJudgeQuestionType
 /** 多选与不定项在粉笔里都是方角选矿，单选是圆的 */
 const isMulti = (t: string): boolean => t === 'multi' || t === 'uncertain'
 export const isBlank = (t: string): boolean => t === 'fill' || t === 'subjective'
@@ -266,6 +268,7 @@ export function materialGroupHtml(p: MaterialGroup): string {
 export const hasChoiceOptions = (type: string) => ['single','multi','uncertain','truefalse','judge'].includes(type)
 
 export function questionLabel(q: Pick<Question, 'responseJson' | 'responseSpec' | 'type'>, fallback: string): string {
+  if (isJudgeQuestionType(q.type) && q.type !== 'truefalse') return '判断题'
   if (q.type !== 'subjective') return fallback
   const task = String(specObject(responseSpecOf(q))?.taskKind ?? 'general')
   return task !== 'general' && Object.prototype.hasOwnProperty.call(TASK_KIND_LABEL, task) ? TASK_KIND_LABEL[task]! : fallback

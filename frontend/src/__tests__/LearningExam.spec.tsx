@@ -62,6 +62,27 @@ describe('LearningExam 常驻导航与答题卡', () => {
     return wrapper
   }
 
+
+  it.each(['judge', 'truefalse'])('renders %s with real check/cross options and grades only the clicked immediate response', async (type) => {
+    closeExam(false)
+    const q = blankQuestion('truefalse')
+    ;(q as unknown as { type: string }).type = type
+    q._uid = 901
+    q.stem = 'judge synthetic'
+    q.options = [{ key: 'A', text: '正确' }, { key: 'B', text: '错误' }]
+    q.answer = 'A'
+    q.score = 2
+    startExam([q], 'judge immediate', { preset: 'paper_practice', overrides: { feedback: 'immediate', showAnalysis: 'immediate' } })
+    const w = await mountExam()
+    expect(w.get('.le-q-type').text()).toBe('判断题')
+    expect(w.findAll('.le-option-key').map(o=>o.text())).toEqual(['✓','✗'])
+    expect(exam.confirmed[q._uid]).toBeUndefined()
+    await w.findAll('.le-option')[0].trigger('click')
+    expect(exam.confirmedResults[q._uid]).toMatchObject({ correct: true, earned: 2 })
+    expect(exam.questions[0].type).toBe(type)
+    expect(exam.confirmedResults[q._uid]?.question.type).toBe(type)
+  })
+
   it('主观题在输入区前显示字数要求，输入后单独更新计数', async () => {
     closeExam(false)
     const q = blankQuestion('subjective')

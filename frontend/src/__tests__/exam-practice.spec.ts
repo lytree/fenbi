@@ -202,3 +202,57 @@ describe('结构化答案未答语义',()=>{
     expect(userAnswerText(q,r)).toBe('甲||乙')
   })
 })
+
+describe('raw judge wire compatibility', () => {
+  it('grades new raw judge and truefalse equally without changing original type or result question', () => {
+    for (const type of ['judge', 'truefalse']) {
+      const q = makeQuestion(41, 'truefalse')
+      ;(q as unknown as { type: string }).type = type
+      q.score = 2
+      q.answer = 'A'
+      for (const [text, correct, earned] of [['A', true, 2], ['正确', true, 2], ['T', true, 2], ['B', false, 0], ['', false, 0]] as const) {
+        const r = newResponse(q)
+        r.text = text
+        const result = judgeOne(q, r)
+        expect(result).toMatchObject({ correct, earned, full: 2, pendingReview: false })
+        expect(result.question).toBe(q)
+        expect(result.question.type).toBe(type)
+        expect(q.type).toBe(type)
+      }
+    }
+  })
+  it.each(['judge', 'truefalse'])('%s immediate practice stays hidden until actual answer, then uses the ordinary confirmation path', (type) => {
+    const q = makeQuestion(42, 'truefalse')
+    ;(q as unknown as { type: string }).type = type
+    q.answer = 'A'
+    q.score = 2
+    startExam([q], 'judge immediate practice', {
+      preset: 'paper_practice',
+      overrides: { feedback: 'immediate', showAnalysis: 'immediate' },
+    })
+    expect(canShowAnswer(q)).toBe(false)
+    expect(exam.confirmed[q._uid]).toBeUndefined()
+    expect(needsQuestionConfirmation(q)).toBe(false)
+    responseOf(q).text = 'A'
+    const actual = judgeChoiceImmediately(q)
+    expect(actual).toMatchObject({ correct: true, earned: 2 })
+    expect(canShowAnswer(q)).toBe(true)
+    expect(actual?.question.type).toBe(type)
+  })
+  it.each(['judge', 'truefalse'])('%s default practice still waits for explicit confirmation', (type) => {
+    const q = makeQuestion(43, 'truefalse')
+    ;(q as unknown as { type: string }).type = type
+    q.answer = 'A'
+    q.score = 2
+    startExam([q], 'judge default practice', { preset: 'paper_practice' })
+    expect(needsQuestionConfirmation(q)).toBe(true)
+    expect(canShowAnswer(q)).toBe(false)
+    responseOf(q).text = 'A'
+    expect(judgeChoiceImmediately(q)).toBeNull()
+    expect(exam.confirmed[q._uid]).toBeUndefined()
+    expect(canShowAnswer(q)).toBe(false)
+    expect(confirmQuestion(q)).toMatchObject({ correct: true, earned: 2 })
+    expect(canShowAnswer(q)).toBe(true)
+    expect(q.type).toBe(type)
+  })
+})

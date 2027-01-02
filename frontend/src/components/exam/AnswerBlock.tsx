@@ -7,6 +7,7 @@ import TranslationSentenceControl, {canTranslateBySentence} from './TranslationS
 import { ref } from 'vue'
 import { clozeStatusText, exam, expectedBlankCount, isClozeQuestion, matchItems, gapScratchFor, updateGapScratch, fillAnswerText, responseSpec, type ExamResponse } from '../../features/exam/exam'
 import { renderInline } from '../../shared/render/markdown'
+import { isJudgeQuestionType } from '../../shared/render/qview'
 import { toast } from '../../features/editor/paper-store'
 import type { Question } from '../../types'
 import {
@@ -92,7 +93,7 @@ export function useAnswerBlock(
     selectedLeft.value={...selectedLeft.value,[q._uid]:''}
   }
 
-  const isTF = (q: Question) => q.type === 'truefalse'
+  const isTF = (q: Question) => isJudgeQuestionType(q.type)
   const glyph = (q: Question, key: string): string => {
     if (!isTF(q)) return key
     return key === 'A' ? '✓' : key === 'B' ? '✗' : key
@@ -332,7 +333,7 @@ export function useAnswerBlock(
   const OrderBlock=({q}:{q:Question})=><OrderAnswerControl question={q} response={responseOf(q)} locked={locked(q)}/>
 
   const AnswerBlock = ({ q }: { q: Question }) => {
-    if (q.type === 'single' || q.type === 'multi' || q.type === 'uncertain' || q.type === 'truefalse') {
+    if (q.type === 'single' || q.type === 'multi' || q.type === 'uncertain' || isTF(q)) {
       return <ChoiceBlock q={q} />
     }
     if (q.type === 'fill') return <FillBlock q={q} />

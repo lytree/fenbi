@@ -14,7 +14,7 @@ import { clientApi as api, serverMode } from '../../shared/api/client-api'
 import { responseSpecOf, specItems, specObject, splitAnswerBlanks, hasScoringBasis, isLongTextKind } from '../../shared/domain/spec'
 import { DEFAULT_PAPER_TEXT_CONFIG, paperTextConfigFrom, type PaperTextConfig } from '../../shared/domain/longText'
 import { DEFAULT_PAPER_TOOLS, paperToolsFrom, type PaperToolsConfig } from '../../shared/domain/paperTools'
-import { normKeys } from '../../shared/render/qview'
+import { isJudgeQuestionType, normKeys } from '../../shared/render/qview'
 import {
   canReveal, resolveSession, type SessionOverrides, type SessionPreset, type SessionSettings,
 } from './session'
@@ -539,7 +539,7 @@ function isImmediateReveal(): boolean {
 
 /** 即时模式里只有单选 / 判断在点选项后自动判；批量模式整组统一确认。 */
 export function isAutoJudgedChoice(q: Question): boolean {
-  return !isClozeQuestion(q) && isImmediateReveal() && (q.type === 'single' || q.type === 'truefalse')
+  return !isClozeQuestion(q) && isImmediateReveal() && (q.type === 'single' || isJudgeQuestionType(q.type))
 }
 
 /** 本次练习仍可见的题；斩题只从这里移除，原始题目与历史记录保持不变。 */
@@ -1103,7 +1103,8 @@ export function judgeOne(q: Question, resp: ExamResponse, policy: JudgePolicy = 
 
   if (!answered) return base()
 
-  switch (q.type) {
+  // Wire judge and UI truefalse share grading semantics; retain the original q in the result/snapshot.
+  switch (isJudgeQuestionType(q.type) ? 'truefalse' : q.type) {
     case 'single':
     case 'multi':
     case 'uncertain': {

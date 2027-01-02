@@ -36,7 +36,7 @@ import SevenGapAnswerControl from '../exam/SevenGapAnswerControl'
 import {assignOrdinaryPair,clearOrdinaryPair,matchedLabel,occupiedBy,ordinaryMatchCompatible} from '../../shared/domain/ordinary-match'
 import { sevenGapProjection } from '../../features/exam/seven-gaps'
 import { renderInline, renderMaterial, renderStem } from '../../shared/render/markdown'
-import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml, questionLabel, hasChoiceOptions } from '../../shared/render/qview'
+import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml, questionLabel, hasChoiceOptions, isJudgeQuestionType } from '../../shared/render/qview'
 import { api } from '../../shared/api/api'
 import { learningApi } from '../../features/learning/learning-api'
 import {
@@ -595,7 +595,7 @@ export default defineComponent({
     watch(() => exam.position, () => {if(!blocked())persistExtras()})
     watch([index,dockOpen],()=>{updatePaceTarget();if(paceRuntime.enabled&&!learningSubmit.frozen)void checkpointPace()},{flush:'sync'})
 
-    const glyph = (q: Question, key: string) => q.type === 'truefalse'
+    const glyph = (q: Question, key: string) => isJudgeQuestionType(q.type)
       ? key === 'A' ? '✓' : key === 'B' ? '✗' : key
       : key
 

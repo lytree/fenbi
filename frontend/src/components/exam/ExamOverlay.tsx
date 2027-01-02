@@ -13,7 +13,7 @@ import { PRESET_LABEL } from '../../features/exam/session'
 import { renderMaterial, renderStem } from '../../shared/render/markdown'
 import { useAnswerBlock } from './AnswerBlock'
 import PaperDock from './PaperDock'
-import { answerText, chapterHtml, chaptersOf, gridHtml, isBlank, normKeys, optionListHtml } from '../../shared/render/qview'
+import { answerText, chapterHtml, chaptersOf, gridHtml, isBlank, isJudgeQuestionType, normKeys, optionListHtml } from '../../shared/render/qview'
 import type { Question } from '../../types'
 import { openLesson, openLessonDeck } from '../../features/lesson/lesson-player'
 import { questionToLessonTarget } from '../../features/lesson/lesson-deck'
@@ -277,7 +277,7 @@ export default defineComponent({
         <article class={['pv-q', 'static', `r-${cls}`]} key={q._uid}>
           <div class="pv-tagrow">
             <span class="pv-no">{index + 1}.</span>
-            <span class="pv-tag">{TYPE_LABEL[q.type]}</span>
+            <span class="pv-tag">{TYPE_LABEL[isJudgeQuestionType(q.type) ? 'truefalse' : q.type]}</span>
             <span class={['rec-result', cls]}>{resultLabel(q)}</span>
             {hit && hit.full > 0 ? <span class="rec-score">{hit.earned}/{hit.full} 分</span> : null}
             <span class="pv-acts">
@@ -416,7 +416,7 @@ export default defineComponent({
                 <article class="pv-q static exam-q">
                   <div class="pv-tagrow">
                     <span class="pv-no">{i + 1}.</span>
-                    <span class="pv-tag">{TYPE_LABEL[q.type]}</span>
+                    <span class="pv-tag">{TYPE_LABEL[isJudgeQuestionType(q.type) ? 'truefalse' : q.type]}</span>
                     {scoreOf(q) > 0 ? <span class="exam-full">{scoreOf(q)} 分</span> : null}
                     <span class="pv-acts">
                       <button class={['link-btn', 'exam-fav', isFavorite(q) && 'on']}
