@@ -15,6 +15,7 @@ public static class WebClientApp
     public static WebApplication Build(string[] args, IDictionary<string, string?>? overrides = null)
     {
         var builder = WebApplication.CreateBuilder(args);
+        ImplementedFeatureDefaults.Apply(builder.Configuration);
         StructuredLogging.Configure(builder.Logging);
         if (overrides is { Count: > 0 })
         {

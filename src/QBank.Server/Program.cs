@@ -4,6 +4,7 @@ using QBank.Server.Http;
 using QBank.Rendering;
 
 var builder = WebApplication.CreateBuilder(args);
+ImplementedFeatureDefaults.Apply(builder.Configuration);
 StructuredLogging.Configure(builder.Logging);
 var dbPath = builder.Configuration["Db:Path"]
     ?? Environment.GetEnvironmentVariable("QBANK_DB")
