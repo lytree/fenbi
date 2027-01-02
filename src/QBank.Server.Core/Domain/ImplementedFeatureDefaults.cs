@@ -7,7 +7,7 @@ namespace QBank.Server.Domain;
 /// Runtime defaults for released personal learning and implemented editor features.
 /// Both standard hosts use this lowest-priority source: explicit configuration (including false)
 /// still wins. Endpoint authentication, authority and dependencies are unchanged.
-/// Retired daily plans, migration/transfer and model dispatch are not enabled here.
+/// Retired daily plans, private signed cross-centre transfer and model dispatch are not enabled here.
 /// </summary>
 public static class ImplementedFeatureDefaults
 {
@@ -17,6 +17,7 @@ public static class ImplementedFeatureDefaults
         "Study:EnableControlledRecovery",
         "Study:EnablePaceControl",
         "Study:EnableStudyExports",
+        "Study:EnableStudyTransfer",
         "Training:EnableEssayLearning",
         "Training:EnableEssayConfigurationStorage",
         "Training:EnableEssayConfigurationPreview",

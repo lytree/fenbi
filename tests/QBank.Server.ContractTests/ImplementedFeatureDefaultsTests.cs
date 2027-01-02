@@ -24,7 +24,7 @@ public sealed class ImplementedFeatureDefaultsTests
 {
     private static readonly string[] Open =
     [
-        "Study:EnableContrast", "Study:EnableControlledRecovery", "Study:EnablePaceControl", "Study:EnableStudyExports",
+        "Study:EnableContrast", "Study:EnableControlledRecovery", "Study:EnablePaceControl", "Study:EnableStudyExports", "Study:EnableStudyTransfer",
         "Training:EnableEssayLearning", "Training:EnableEssayConfigurationStorage", "Training:EnableEssayConfigurationPreview",
         "Training:EnableEssayAttemptClock", "Training:EnableEssaySubmissionPreview", "Training:EnableEssayCatalogPreview",
         "Training:EnableEssayStudyPreview", "Training:EnableEssayGradingPreview", "Training:EnableEssayRecitationPreview",
@@ -34,7 +34,7 @@ public sealed class ImplementedFeatureDefaultsTests
     ];
     private static readonly string[] NotOpened =
     [
-        "Study:EnableDailyPlan", "Study:EnableStudyTransfer", "Training:EnableEssayStudyAiDispatch",
+        "Study:EnableDailyPlan", "Training:EnableEssayStudyAiDispatch",
         "Training:EnableVisualModelCandidates", "Training:EnablePrivateAnswerTransfers",
         "Training:EnablePrivateRecordTransfers", "Training:EnablePrivateMixedRecordTransfers",
         "Training:EnablePrivateAndroidAuthoritativeRecordTransfers"
