@@ -1,3 +1,5 @@
+import {frozenWritingWordReview} from '../../shared/domain/longText'
+import {readableTranslation} from '../../shared/domain/translation-sentences'
 import {confirmGradingAction} from '../../features/editor/grading-confirmation'
 import { computed, defineComponent, onMounted, ref, watch } from 'vue'
 import {
@@ -405,7 +407,8 @@ export default defineComponent({
                 </section>
                 <section>
                   <h4>考生答案</h4>
-                  <pre class="grading-user-answer">{answerText(current.value.answerStateJson ?? current.value.userAnswer)}</pre>
+                  <pre class="grading-user-answer">{readableTranslation(current.value.snapshot?.content,current.value.userAnswer??'')??answerText(current.value.answerStateJson ?? current.value.userAnswer)}</pre>
+                  {frozenWritingWordReview(current.value.snapshot?.content,current.value.userAnswer??'')&&<p class="grading-word-review">{frozenWritingWordReview(current.value.snapshot?.content,current.value.userAnswer??'')}</p>}
                   {content.value?.type==="subjective"&&<PrivateAnswerPagesPanel key={keyOf(current.value)} recordGid={current.value.recordGid} questionGid={current.value.questionGid} answerRev={current.value.rev}/>}
                   {suggestion.value && (
                     <div class="grading-ai">

@@ -35,12 +35,12 @@ export interface RenderManifest {
   missingResources: string[]
 }
 
-export async function fetchManifest(session: ServerSession, gid: string, mode: PaperAnswerMode): Promise<RenderManifest> {
-  return request<RenderManifest>(session, `${contentPrefix()}/papers/${encodeURIComponent(gid)}/render-manifest?mode=${mode}`)
+export async function fetchManifest(session: ServerSession, gid: string, mode: PaperAnswerMode, signal?: AbortSignal): Promise<RenderManifest> {
+  return request<RenderManifest>(session, `${contentPrefix()}/papers/${encodeURIComponent(gid)}/render-manifest?mode=${mode}`, { signal })
 }
 
-export async function startExport(session: ServerSession, gid: string, mode: PaperAnswerMode): Promise<ExportJob> {
-  return request<ExportJob>(session, `${contentPrefix()}/papers/${encodeURIComponent(gid)}/exports?mode=${mode}`, { method: 'POST' })
+export async function startExport(session: ServerSession, gid: string, mode: PaperAnswerMode, signal?: AbortSignal): Promise<ExportJob> {
+  return request<ExportJob>(session, `${contentPrefix()}/papers/${encodeURIComponent(gid)}/exports?mode=${mode}`, { method: 'POST', signal })
 }
 
 export async function pollExport(session: ServerSession, gid: string, id: string, signal?: AbortSignal): Promise<ExportJob> {
@@ -65,6 +65,7 @@ async function authorizedBlob(session: ServerSession, path: string, signal?: Abo
 export async function downloadPdf(session: ServerSession, job: ExportJob, signal?: AbortSignal): Promise<void> {
   if (!job.pdfUrl) throw new Error('PDF 尚未就绪')
   const blob = await authorizedBlob(session, job.pdfUrl.replace(/^\/v1\/papers\//, `${contentPrefix()}/papers/`), signal)
+  signal?.throwIfAborted()
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
@@ -77,5 +78,6 @@ export async function fetchPageUrl(session: ServerSession, gid: string, job: Exp
   page: number, signal?: AbortSignal): Promise<string> {
   const blob = await authorizedBlob(session,
     `${contentPrefix()}/papers/${encodeURIComponent(gid)}/exports/${encodeURIComponent(job.id)}/pages/${page}`, signal)
+  signal?.throwIfAborted()
   return URL.createObjectURL(blob)
 }

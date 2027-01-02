@@ -22,6 +22,34 @@ internal static class Smoke
         try{window.Activate();SetForegroundWindow(window.Handle);return NativeUi.GetForegroundWindow()==window.Handle;}
         finally{if(joined)AttachThreadInput(local,remote,false);}
     }
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]static extern nint FindWindowExW(nint parent,nint childAfter,string className,string? title);
+    [DllImport("user32.dll",ExactSpelling=true)]static extern bool PostMessageW(nint h,uint message,nint w,nint l);
+    static bool CaptureTrayMenu(AssistantState state,string output,nint show,int x,int y)
+    {
+        if(!state.TrayAvailable)return false;
+        uint thread=GetCurrentThreadId();nint owner=state.Main.Handle;
+        // TrackPopupMenu pumps the actual native menu loop. Observe only the
+        // menu window of this exact test process/thread; cancel, never choose a command.
+        var capture=Task.Run(()=>{
+            try{
+                for(int i=0;i<50;i++){
+                    nint popup=0;
+                    while((popup=FindWindowExW(0,popup,"#32768",null))!=0){
+                        if(NativeUi.GetWindowThreadProcessId(popup,out var pid)!=thread||pid!=(uint)Environment.ProcessId)continue;
+                        DwmFlush();Thread.Sleep(120);
+                        bool ok=NativeWindow.CapturePopupForTest(popup,output);
+                        if(ok)NativeWindow.CaptureShowForTest(show,Path.Combine(Path.GetDirectoryName(output)!,"tray-show.png"));
+                        PostMessageW(popup,0x001f,0,0);
+                        if(ok)return true;
+                    }
+                    Thread.Sleep(100);
+                }
+                return false;
+            }finally{PostMessageW(owner,0x001f,0,0);}
+        });
+        SendMessageW(owner,NativeTray.Callback,XY(x,y),0x205);
+        return capture.Wait(TimeSpan.FromSeconds(7))&&capture.Result;
+    }
     [DllImport("user32.dll")]static extern nint GetAncestor(nint h,uint f);
     [DllImport("user32.dll")]static extern bool SetWindowPos(nint h,nint z,int x,int y,int w,int height,uint f);
     static nint XY(int x,int y)=>(nint)((x&0xffff)|((y&0xffff)<<16));
@@ -221,7 +249,7 @@ internal static class Smoke
                 canvas.Refresh(1,bounds,false);Require(canvas.StrokeCount==2,"real canvas page switch restores ink",log);
                 canvas.Refresh(1,bounds,true);Require(!canvas.Visible,"black screen hides overlay",log);
             }
-            else if((args[0]=="--smoke-office"||args[0]=="--smoke-office-lifecycle")&&args.Length==3)
+            else if((args[0]=="--smoke-office"||args[0]=="--smoke-office-lifecycle"||args[0]=="--smoke-office-evidence"||args[0]=="--smoke-office-evidence-light")&&args.Length==3)
             {
                 using var office=OfficeController.Connect("KWPP.Application",args[1],true,true);
                 Require(office.Count>1&&office.Alive,"real WPS slideshow",log);
@@ -235,14 +263,36 @@ internal static class Smoke
                 SendMessageW(canvas.Handle,0x201,1,XY(40,80));SendMessageW(canvas.Handle,0x202,0,XY(75,90));
                 Require(canvas.StrokeCount==1&&state.CanUndo&&!state.CanRedo,"WPS slide ink and undo",log);
                 state.SetPenColor(0xff2563eb);state.SetPenThickness(InkMode.Pen,2);toolbar.Refresh();
-                if(args[0]=="--smoke-office"){
+                if(args[0] is "--smoke-office-evidence" or "--smoke-office-evidence-light"){
+                    // This capture mode is for the explicitly supplied synthetic deck only.
+                    File.WriteAllText(Path.Combine(output,"ready.txt"),$"{office.Handle.ToInt64()} {NativeUi.ProcessOf(office.Handle)} {toolbar.Handle.ToInt64()} {Environment.ProcessId}");
+                    // Windows may legitimately keep the initiating application foreground.
+                    // Do not attempt global input or capture unrelated windows while waiting.
+                    for(int i=0;i<150&&!NativeUi.Relevant(office.Handle);i++){Thread.Sleep(100);}
+                    log.Add($"foreground={NativeUi.GetForegroundWindow()} owner={office.Handle} toolbar={toolbar.Handle}");
+                    state.Tick();
+                    Require(NativeUi.Relevant(office.Handle)&&toolbar.IsVisible,"actual synthetic WPS foreground and toolbar visible",log);
+                    toolbar.Capture(Path.Combine(output,"toolbar-visible.png"));
+                    Require(File.Exists(Path.Combine(output,"toolbar-visible.png")),"native visible toolbar screenshot",log);
+                    log.Add("actual WPS toolbar composite="+NativeWindow.CaptureShowForTest(office.Handle,Path.Combine(output,"toolbar-show.png")));
+                }
+                if(args[0] is "--smoke-office" or "--smoke-office-evidence" or "--smoke-office-evidence-light"){
                 Require(ActivateSyntheticToolbar(toolbar,office.Handle),"synthetic toolbar actively receives focus before panel click",log);
                 Require(toolbar.ClickTest("pen")&&toolbar.PenPanelOpen&&toolbar.PanelMouseCaptureTest(),"selected pen opens native options with capture",log);
+                if(args[0] is "--smoke-office-evidence" or "--smoke-office-evidence-light"){
+                    toolbar.PenPanelWindow!.Capture(Path.Combine(output,"pen-panel-visible.png"));
+                    log.Add("actual WPS pen panel composite="+NativeWindow.CaptureShowForTest(office.Handle,Path.Combine(output,"pen-panel-show.png")));
+                }
                 var panel=toolbar.PenPanelWindow??throw new InvalidOperationException("no pen panel");
                 Require(panel.ClickTest("color:purple")&&toolbar.PenPanelOpen&&state.PenThickness.Value==2&&state.PenColor.Value==0xff7664a0,"panel color preserves width",log);
                 Require(panel.ClickTest("width:0")&&toolbar.PenPanelOpen&&state.PenColor.Value==0xff7664a0&&state.PenThickness.Value==0,"panel width preserves color",log);
                 Require(toolbar.PanelEscTest()&&office.Alive&&canvas.StrokeCount==1,"Escape closes only panel",log);
                 Require(ActivateSyntheticToolbar(toolbar,office.Handle)&&toolbar.ClickTest("pen")&&toolbar.PenPanelOpen&&toolbar.PanelOutsideTest()&&office.Alive&&canvas.StrokeCount==1,"outside press and release closes panel without drawing",log);
+                }
+                if(args[0] is "--smoke-office-evidence" or "--smoke-office-evidence-light"){
+                    Require(PptWindows.GetWindowRect(office.Handle,out var rect),"synthetic fullscreen bounds",log);
+                    Require(CaptureTrayMenu(state,Path.Combine(output,"tray-menu.png"),office.Handle,rect.Left+80,rect.Top+80),"actual native tray menu captured and cancelled",log);
+                    Require(office.Alive&&canvas.StrokeCount==1,"tray capture did not change presentation or ink",log);
                 }
                 state.Navigate(-1);Require(office.Current==1,"actually moved to slide one",log);state.Navigate(1);Require(office.Current==2,"actually returned to slide two",log);
                 Require(state.ActiveCanvas?.StrokeCount==1,"WPS flip return retains ink",log);

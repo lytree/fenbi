@@ -1,0 +1,836 @@
+{
+  "version": 1,
+  "source": "docs/67 25个设计ID；template SUBJECT-STUDIO及subject-data中已有示例复用，其余按原设计题型补齐合成题干，不声称是原未取得的逐字题面。 B10 用现有配对式5空×7项兑现选项占用；非文中拖放专用控件。A09/B07 使用独立绘制的内嵌 PNG。",
+  "samples": [
+    {
+      "id": "A01",
+      "profile": "SHENLUN",
+      "label": "归纳概括",
+      "stem": "【A01】根据材料概括夜校的主要变化。",
+      "material": "社区将闲置库房改成夜校，首月报名人数翻了一番。\n部分居民下班晚，建议延长开放时间。\n志愿者愿意轮值，居民委员会拟于下月试行。",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "summary",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 4,
+        "maxChars": 160,
+        "countUnit": "chars",
+        "charCount": "including_punctuation",
+        "hardMax": false
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "盘活闲置库房，报名增长，居民提出延时需求。",
+      "user": "改造库房，报名人数增长。",
+      "score": 10
+    },
+    {
+      "id": "A02",
+      "profile": "SHENLUN",
+      "label": "文章写作",
+      "stem": "【A02】以《城市的夜晚》为题写一段议论。",
+      "material": "社区将闲置库房改成夜校，首月报名人数翻了一番。\n部分居民下班晚，建议延长开放时间。\n志愿者愿意轮值，居民委员会拟于下月试行。",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "essay",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 4,
+        "maxChars": 1000,
+        "countUnit": "chars",
+        "charCount": "including_punctuation",
+        "hardMax": false,
+        "gridPaper": true,
+        "gridCols": 20
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "围绕居民需求，论述公共空间改进。",
+      "user": "夜晚的公共空间应服务不同作息的居民。",
+      "score": 10
+    },
+    {
+      "id": "A03",
+      "profile": "SHENLUN",
+      "label": "提出对策",
+      "stem": "【A03】提出改进夜校开放的具体建议。",
+      "material": "社区将闲置库房改成夜校，首月报名人数翻了一番。\n部分居民下班晚，建议延长开放时间。\n志愿者愿意轮值，居民委员会拟于下月试行。",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "countermeasure",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 4,
+        "maxChars": 60,
+        "countUnit": "chars",
+        "charCount": "excluding_punctuation",
+        "hardMax": true
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "增设晚间场次，安排志愿者轮值，定期评估。",
+      "user": "增设晚间场次，安排志愿者轮值。",
+      "score": 10
+    },
+    {
+      "id": "B01",
+      "profile": "SHENLUN",
+      "label": "综合分析",
+      "stem": "【B01】分析报名增长及居民不同需求的关系。",
+      "material": "社区将闲置库房改成夜校，首月报名人数翻了一番。\n部分居民下班晚，建议延长开放时间。\n志愿者愿意轮值，居民委员会拟于下月试行。",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "analysis",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 4,
+        "maxChars": 240,
+        "countUnit": "chars",
+        "charCount": "including_punctuation",
+        "hardMax": false
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "夜校满足学习需求，现有时间未完全覆盖下班人群。",
+      "user": "夜校满足学习需求，但开放时间需要调整。",
+      "score": 10
+    },
+    {
+      "id": "B02",
+      "profile": "SHENLUN",
+      "label": "贯彻执行",
+      "stem": "【B02】面向居民拟写夜校延时开放通知，含对象、时间、报名方式。",
+      "material": "社区将闲置库房改成夜校，首月报名人数翻了一番。\n部分居民下班晚，建议延长开放时间。\n志愿者愿意轮值，居民委员会拟于下月试行。",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "application",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 4,
+        "maxChars": 240,
+        "countUnit": "chars",
+        "charCount": "including_punctuation",
+        "hardMax": false
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "通知：面向社区居民，下月试行晚间场次，请到社区服务台报名。",
+      "user": "夜校通知：社区居民下月可参加晚间场次，请到服务台报名。",
+      "score": 10
+    },
+    {
+      "id": "B03",
+      "profile": "SHENLUN",
+      "label": "议论文",
+      "stem": "【B03】论公共服务中的共享与责任。",
+      "material": "社区将闲置库房改成夜校，首月报名人数翻了一番。\n部分居民下班晚，建议延长开放时间。\n志愿者愿意轮值，居民委员会拟于下月试行。",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "essay",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 4,
+        "maxChars": 240,
+        "countUnit": "chars",
+        "charCount": "including_punctuation",
+        "hardMax": false,
+        "gridPaper": true,
+        "gridCols": 40
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "以共享资源、居民参与、持续运营为论点。",
+      "user": "共享公共资源需要居民参与和持续运营。",
+      "score": 10
+    },
+    {
+      "id": "A04",
+      "profile": "CHINESE",
+      "label": "阅读理解",
+      "stem": "【A04】灯为何还亮着？",
+      "material": "雨停了，巷口仍有一盏灯。\n守灯人说，末班车还在路上。\n古诗文：明月松间照，清泉石上流。",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "general",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 4,
+        "maxChars": 240,
+        "countUnit": "chars",
+        "charCount": "including_punctuation",
+        "hardMax": false
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "等待末班车，照亮晚归的人。",
+      "user": "因为守灯人等待末班车。",
+      "score": 10,
+      "reviewEvidence": {
+        "paragraphIndex": 1,
+        "quote": "守灯人说，末班车还在路上。"
+      }
+    },
+    {
+      "id": "A05",
+      "profile": "CHINESE",
+      "label": "语言赏析",
+      "stem": "【A05】赏析巷口灯的象征意义。",
+      "material": "雨停了，巷口仍有一盏灯。\n守灯人说，末班车还在路上。\n古诗文：明月松间照，清泉石上流。",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "appreciation",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 4,
+        "maxChars": 240,
+        "countUnit": "chars",
+        "charCount": "including_punctuation",
+        "hardMax": false
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "象征对晚归者的关怀。",
+      "user": "灯象征等待与关怀。",
+      "score": 10,
+      "reviewEvidence": {
+        "paragraphIndex": 0,
+        "quote": "雨停了，巷口仍有一盏灯。"
+      }
+    },
+    {
+      "id": "A06",
+      "profile": "CHINESE",
+      "label": "古诗默写",
+      "stem": "【A06】明月松间照，____。____，但闻人语响。",
+      "material": "",
+      "type": "fill",
+      "responseSpec": {
+        "version": 1,
+        "kind": "blanks",
+        "expectedCount": 2,
+        "blankIds": [
+          "b1",
+          "b2"
+        ]
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "per_blank"
+      },
+      "reference": "清泉石上流||空山不见人",
+      "user": "清泉石上流||空山不见人",
+      "score": 2,
+      "structuredAnswer": [
+        "清泉石上流",
+        "空山不见人"
+      ]
+    },
+    {
+      "id": "B04",
+      "profile": "CHINESE",
+      "label": "实词配对",
+      "stem": "【B04】将实词和解释配对。",
+      "material": "",
+      "type": "match",
+      "responseSpec": {
+        "version": 1,
+        "kind": "match",
+        "expectedCount": 2,
+        "lefts": [
+          {
+            "id": "l1",
+            "text": "走"
+          },
+          {
+            "id": "l2",
+            "text": "亡"
+          }
+        ],
+        "rights": [
+          {
+            "id": "r1",
+            "text": "跑"
+          },
+          {
+            "id": "r2",
+            "text": "逃亡"
+          },
+          {
+            "id": "r3",
+            "text": "停止"
+          }
+        ]
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "auto"
+      },
+      "reference": "l1=r1;l2=r2",
+      "user": "l1=r1;l2=r2",
+      "score": 2,
+      "structuredAnswer": {
+        "l1": "r1",
+        "l2": "r2"
+      }
+    },
+    {
+      "id": "B05",
+      "profile": "CHINESE",
+      "label": "文言翻译",
+      "stem": "【B05】翻译“学而时习之，不亦说乎”。",
+      "material": "学而时习之，不亦说乎。",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "translation",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 4,
+        "maxChars": 240,
+        "countUnit": "chars",
+        "charCount": "including_punctuation",
+        "hardMax": false
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "学习并按时温习，不也是快乐的吗？",
+      "user": "学习并经常温习，不也是快乐的吗？",
+      "score": 10,
+      "reviewEvidence": {
+        "paragraphIndex": 0,
+        "quote": "学而时习之，不亦说乎。"
+      }
+    },
+    {
+      "id": "B06",
+      "profile": "CHINESE",
+      "label": "材料作文",
+      "stem": "【B06】以《等待》为题写一段短文。",
+      "material": "雨停了，巷口仍有一盏灯。\n守灯人说，末班车还在路上。\n古诗文：明月松间照，清泉石上流。",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "essay",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 4,
+        "maxChars": 800,
+        "countUnit": "chars",
+        "charCount": "including_punctuation",
+        "hardMax": false,
+        "gridPaper": true,
+        "gridCols": 40
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "围绕等待展开叙事。",
+      "user": "那盏灯留在巷口，照亮了回家的路。",
+      "score": 10
+    },
+    {
+      "id": "A07",
+      "profile": "MATH",
+      "label": "计算推导",
+      "stem": "【A07】已知 $x+2=5$，求 $x$ 并写出步骤。",
+      "material": "已知实数 x，图形与数量关系均为合成练习。",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "calculation",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 4,
+        "maxChars": 240,
+        "countUnit": "chars",
+        "charCount": "including_punctuation",
+        "hardMax": false
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "两边同减2，得 x=3。",
+      "user": "两边同减 2，$x=5-2=3$。",
+      "score": 10,
+      "formalFormula": "x=5-2=3",
+      "photoPages": 1
+    },
+    {
+      "id": "A08",
+      "profile": "MATH",
+      "label": "数值填空",
+      "stem": "【A08】丝带长36厘米，平均分三段，每段多长（单位可省）？",
+      "material": "",
+      "type": "fill",
+      "responseSpec": {
+        "version": 1,
+        "kind": "number",
+        "number": {
+          "unit": "cm",
+          "unitRequired": false,
+          "toleranceAbs": 0.01,
+          "toleranceRel": 0,
+          "toleranceMode": "abs"
+        },
+        "expectedCount": 1
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "per_blank"
+      },
+      "reference": "12",
+      "user": "12",
+      "score": 2
+    },
+    {
+      "id": "A09",
+      "profile": "MATH",
+      "label": "几何证明",
+      "stem": "【A09】证明等腰三角形两底角相等，说明理由。",
+      "material": "合成题图：△ABC 中 AB=AC，AD 平分∠BAC。\n\n![等腰三角形合成示意图](data:image/png;base64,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)",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "proof",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 4,
+        "maxChars": 240,
+        "countUnit": "chars",
+        "charCount": "including_punctuation",
+        "hardMax": false
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "由 SAS 全等可证两底角相等。",
+      "user": "AB=AC，AD公共，夹角相等，所以两三角形全等。",
+      "score": 10,
+      "formalFormula": "\\angle B=\\angle C",
+      "photoPages": 1
+    },
+    {
+      "id": "B07",
+      "profile": "MATH",
+      "label": "读图填空",
+      "stem": "【B07】图示长方形边长3 cm与4 cm，求周长（请填写单位）。",
+      "material": "合成图示：长 4 cm，宽 3 cm。\n\n![长方形合成示意图](data:image/png;base64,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)",
+      "type": "fill",
+      "responseSpec": {
+        "version": 1,
+        "kind": "number",
+        "number": {
+          "unit": "cm",
+          "unitRequired": true,
+          "toleranceAbs": 0.01,
+          "toleranceRel": 0,
+          "toleranceMode": "abs"
+        },
+        "expectedCount": 1
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "per_blank"
+      },
+      "reference": "14",
+      "user": "14 cm",
+      "score": 2
+    },
+    {
+      "id": "B08",
+      "profile": "MATH",
+      "label": "求解析式",
+      "stem": "【B08】一次函数经过(0,2)与(1,5)，求解析式。",
+      "material": "",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "calculation",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 4,
+        "maxChars": 240,
+        "countUnit": "chars",
+        "charCount": "including_punctuation",
+        "hardMax": false
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "斜率为3，截距为2，y=3x+2。",
+      "user": "斜率3，截距2。$y=3x+2$。",
+      "score": 10,
+      "formalFormula": "y=3x+2",
+      "photoPages": 0
+    },
+    {
+      "id": "B09",
+      "profile": "MATH",
+      "label": "最值论证",
+      "stem": "【B09】证明 $x^2+2x+2$ 的最小值为 1。",
+      "material": "",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "proof",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 4,
+        "maxChars": 240,
+        "countUnit": "chars",
+        "charCount": "including_punctuation",
+        "hardMax": false
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "配方 (x+1)^2+1，x=-1 时取最小值1。",
+      "user": "配方 $(x+1)^2+1$，故最小值1。",
+      "score": 10,
+      "formalFormula": "(x+1)^2+1\\ge 1",
+      "photoPages": 2
+    },
+    {
+      "id": "A10",
+      "profile": "ENGLISH",
+      "label": "完形填空",
+      "stem": "【A10】The library ____ at nine. May ____ there every day.",
+      "material": "The library opens at nine. May reads there every day. She borrows books and returns them on Friday.",
+      "type": "fill",
+      "responseSpec": {
+        "version": 1,
+        "kind": "blanks",
+        "cloze": true,
+        "expectedCount": 2,
+        "blankIds": [
+          "b1",
+          "b2"
+        ]
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "per_blank"
+      },
+      "reference": "opens||reads",
+      "user": "opens||reads",
+      "score": 2,
+      "structuredAnswer": [
+        "opens",
+        "reads"
+      ]
+    },
+    {
+      "id": "A11",
+      "profile": "ENGLISH",
+      "label": "语法填空",
+      "stem": "【A11】____ (it is) May's book. She ____ (read) daily.",
+      "material": "The library opens at nine. May reads there every day. She borrows books and returns them on Friday.",
+      "type": "fill",
+      "responseSpec": {
+        "version": 1,
+        "kind": "blanks",
+        "expectedCount": 2,
+        "caseSensitive": false,
+        "ignorePunctuation": false
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "per_blank"
+      },
+      "reference": "It's||reads",
+      "user": "it's||reads",
+      "score": 2,
+      "structuredAnswer": [
+        "it's",
+        "reads"
+      ]
+    },
+    {
+      "id": "A12",
+      "profile": "ENGLISH",
+      "label": "翻译",
+      "stem": "【A12】将 The library opens at nine. 译成中文。",
+      "material": "The library opens at nine. May reads there every day. She borrows books and returns them on Friday.",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "translation",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 4,
+        "maxChars": 60,
+        "countUnit": "words",
+        "charCount": "including_punctuation",
+        "hardMax": false
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "图书馆九点开门。",
+      "user": "图书馆九点开门。",
+      "score": 10
+    },
+    {
+      "id": "A13",
+      "profile": "ENGLISH",
+      "label": "写作",
+      "stem": "【A13】Write a short paragraph about your library.",
+      "material": "The library opens at nine. May reads there every day. She borrows books and returns them on Friday.",
+      "type": "subjective",
+      "responseSpec": {
+        "version": 1,
+        "kind": "longText",
+        "taskKind": "essay",
+        "inputModes": [
+          "text",
+          "handwriting"
+        ],
+        "minChars": 5,
+        "maxChars": 20,
+        "countUnit": "words",
+        "charCount": "including_punctuation",
+        "hardMax": false
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "manual"
+      },
+      "reference": "Describe a library visit.",
+      "user": "I visit the library every day and read a book.",
+      "score": 10
+    },
+    {
+      "id": "B10",
+      "profile": "ENGLISH",
+      "label": "七选五",
+      "stem": "【B10】Read the passage with five gaps. Choose one of seven sentences for each gap.",
+      "material": "May visits the library. [1]\nShe chooses a book. [2]\nThe desk is open. [3]\nShe borrows the book. [4]\nOn Friday she visits again. [5]",
+      "type": "match",
+      "responseSpec": {
+        "version": 1,
+        "kind": "match",
+        "expectedCount": 5,
+        "lefts": [
+          {
+            "id": "g1",
+            "text": "Gap 1"
+          },
+          {
+            "id": "g2",
+            "text": "Gap 2"
+          },
+          {
+            "id": "g3",
+            "text": "Gap 3"
+          },
+          {
+            "id": "g4",
+            "text": "Gap 4"
+          },
+          {
+            "id": "g5",
+            "text": "Gap 5"
+          }
+        ],
+        "rights": [
+          {
+            "id": "r1",
+            "text": "She returns the book."
+          },
+          {
+            "id": "r2",
+            "text": "She shows her library card."
+          },
+          {
+            "id": "r3",
+            "text": "She walks inside."
+          },
+          {
+            "id": "r4",
+            "text": "She reads the title."
+          },
+          {
+            "id": "r5",
+            "text": "The assistant checks the book."
+          },
+          {
+            "id": "r6",
+            "text": "The station is closed."
+          },
+          {
+            "id": "r7",
+            "text": "It is snowing."
+          }
+        ]
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "auto"
+      },
+      "reference": "g1=r3;g2=r4;g3=r2;g4=r5;g5=r1",
+      "user": "g1=r3;g2=r4;g3=r2;g4=r5;g5=r1",
+      "score": 2,
+      "structuredAnswer": {
+        "g1": "r3",
+        "g2": "r4",
+        "g3": "r2",
+        "g4": "r5",
+        "g5": "r1"
+      }
+    },
+    {
+      "id": "B11",
+      "profile": "ENGLISH",
+      "label": "阅读单选",
+      "stem": "【B11】When does the library open?",
+      "material": "The library opens at nine. May reads there every day. She borrows books and returns them on Friday.",
+      "type": "single",
+      "responseSpec": {
+        "version": 1,
+        "kind": "single"
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "auto"
+      },
+      "reference": "B",
+      "user": "B",
+      "score": 2,
+      "options": [
+        {
+          "key": "A",
+          "text": "At eight."
+        },
+        {
+          "key": "B",
+          "text": "At nine."
+        },
+        {
+          "key": "C",
+          "text": "At ten."
+        },
+        {
+          "key": "D",
+          "text": "At eleven."
+        }
+      ]
+    },
+    {
+      "id": "B12",
+      "profile": "ENGLISH",
+      "label": "事件排序",
+      "stem": "【B12】Put the actions in order.",
+      "material": "The library opens at nine. May reads there every day. She borrows books and returns them on Friday.",
+      "type": "order",
+      "responseSpec": {
+        "version": 1,
+        "kind": "order",
+        "expectedCount": 3,
+        "fragments": [
+          {
+            "id": "f1",
+            "text": "Return the books."
+          },
+          {
+            "id": "f2",
+            "text": "Enter the library."
+          },
+          {
+            "id": "f3",
+            "text": "Borrow a book."
+          }
+        ]
+      },
+      "gradingSpec": {
+        "version": 1,
+        "mode": "auto"
+      },
+      "reference": "[\"f2\",\"f3\",\"f1\"]",
+      "user": "[\"f2\",\"f3\",\"f1\"]",
+      "score": 2,
+      "structuredAnswer": [
+        "f2",
+        "f3",
+        "f1"
+      ]
+    }
+  ]
+}

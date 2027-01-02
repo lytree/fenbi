@@ -153,7 +153,18 @@ data class ResponseSpec(
     val fragments: List<ResponseItem> = emptyList(),
     val number: NumberSpec? = null,
     val caseSensitive: Boolean = false,
-    val ignorePunctuation: Boolean = true
+    val ignorePunctuation: Boolean = true,
+    /** 计数单位：`chars` 按字素，`words` 按英文词；旧题缺省按字。 */
+    val countUnit: String = COUNT_UNIT_CHARS,
+    /** 作文格纸（仅题目显式声明且按字计数时生效）。 */
+    val gridPaper: Boolean = false,
+    /** 每行格数 10–40，缺省 20。 */
+    val gridCols: Int = GRID_COLS_DEFAULT,
+    /** 完形填空标识：复用填空容器，但整卷交卷前可修改、不出分、不揭示答案。 */
+    val cloze: Boolean = false,
+    val translationSentences: List<ResponseItem> = emptyList(),
+    val clozeChoices: List<ClozeChoiceRow> = emptyList(),
+    val poemInlineFingerprint: String? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("version", version)
@@ -164,6 +175,9 @@ data class ResponseSpec(
         if (recommendedChars > 0) put("recommendedChars", recommendedChars)
         put("inputModes", JSONArray(inputModes.sorted()))
         put("charCount", charCount)
+        if (countUnit == COUNT_UNIT_WORDS) put("countUnit", countUnit)
+        if (gridPaper) put("gridPaper", true)
+        if (gridPaper || gridCols != GRID_COLS_DEFAULT) put("gridCols", gridCols)
         if (expectedCount > 0) put("expectedCount", expectedCount)
         if (blankIds.isNotEmpty()) put("blankIds", JSONArray(blankIds))
         fun putItems(key: String, items: List<ResponseItem>) {
@@ -176,6 +190,9 @@ data class ResponseSpec(
         putItems("lefts", lefts)
         putItems("rights", rights)
         putItems("fragments", fragments)
+        putItems("translationSentences", translationSentences)
+        poemInlineFingerprint?.let{put("poemInline",JSONObject().put("version",1).put("source","stem").put("fingerprint",it))}
+        if(clozeChoices.isNotEmpty())put("clozeChoices",JSONArray().apply{clozeChoices.forEach{row->put(JSONObject().put("blankId",row.blankId).put("options",JSONArray().apply{row.options.forEach{put(JSONObject().put("id",it.id).put("text",it.text))}}))}})
         if (kind == "number" && number != null) {
             put("number", JSONObject().apply {
                 put("toleranceAbs", number.toleranceAbs)
@@ -193,12 +210,24 @@ data class ResponseSpec(
         }
         put("caseSensitive", caseSensitive)
         put("ignorePunctuation", ignorePunctuation)
+        if (cloze) put("cloze", true)
     }
 
     companion object {
         const val CURRENT_VERSION = 1
         const val CHAR_COUNT_INCLUDING_PUNCTUATION = "including_punctuation"
         const val CHAR_COUNT_EXCLUDING_PUNCTUATION = "excluding_punctuation"
+        const val COUNT_UNIT_CHARS = "chars"
+        const val COUNT_UNIT_WORDS = "words"
+        const val GRID_COLS_MIN = 10
+        const val GRID_COLS_MAX = 40
+        const val GRID_COLS_DEFAULT = 20
+
+        fun normalizeCountUnit(raw: String?): String =
+            if (raw == COUNT_UNIT_WORDS) COUNT_UNIT_WORDS else COUNT_UNIT_CHARS
+
+        fun normalizeGridCols(value: Int): Int =
+            if (value in GRID_COLS_MIN..GRID_COLS_MAX) value else GRID_COLS_DEFAULT
 
         private fun parseNumberSpec(o: JSONObject): NumberSpec? {
             val nested = o.optJSONObject("number")
@@ -237,6 +266,16 @@ data class ResponseSpec(
             }
         }
 
+        fun parseTranslationItems(o:JSONObject):List<ResponseItem>? {
+            val a=o.optJSONArray("translationSentences")?:return null
+            if(a.length() !in 2..30)return null
+            val ids=mutableSetOf<String>();val rows=mutableListOf<ResponseItem>();val pattern=Regex("^[A-Za-z][A-Za-z0-9_-]{0,31}$")
+            for(i in 0 until a.length()){
+                val v=a.optJSONObject(i)?:return null;val id=v.opt("id") as? String?:return null;val text=v.opt("text") as? String?:return null
+                if(!pattern.matches(id)||!ids.add(id)||text.isBlank()||text!=text.trim()||text.length>2000||text.contains('\n')||text.contains('\r'))return null
+                rows.add(ResponseItem(id,text))
+            };return rows
+        }
         fun fromJson(raw: String?): ResponseSpec? {
             if (raw.isNullOrBlank()) return null
             return runCatching {
@@ -259,7 +298,14 @@ data class ResponseSpec(
                     fragments = parseItems(o, "fragments", "f"),
                     number = parseNumberSpec(o),
                     caseSensitive = o.optBoolean("caseSensitive", false),
-                    ignorePunctuation = o.optBoolean("ignorePunctuation", true)
+                    ignorePunctuation = o.optBoolean("ignorePunctuation", true),
+                    countUnit = normalizeCountUnit(o.optString("countUnit")),
+                    gridPaper = o.optBoolean("gridPaper", false),
+                    gridCols = normalizeGridCols(o.optInt("gridCols", GRID_COLS_DEFAULT)),
+                    cloze = o.optBoolean("cloze", false),
+                    translationSentences = parseTranslationItems(o).orEmpty(),
+                    clozeChoices=ClozeChoiceSpec.parse(o).orEmpty(),
+                    poemInlineFingerprint=PoemInlineSpec.parse(o)
                 )
             }.getOrNull()
         }

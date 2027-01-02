@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   answerText, gridHtml, materialCardHtml, materialGroupHtml, materialHeadHtml,
-  questionLabel, normKeys, noteActionHtml, optionListHtml, writeZoneHtml,
+  questionLabel, isJudgeQuestionType, normKeys, noteActionHtml, optionListHtml, writeZoneHtml,
 } from '../shared/render/qview'
 
 /**
@@ -152,4 +152,17 @@ describe('题型渲染 · 资料带多题', () => {
     expect(card).toContain('第 3–6 题')
     expect(card).not.toContain('pv-subs')
   })
+})
+
+it('keeps exact raw judge as a semantic alias for label, answers and glyphs', () => {
+  const q = { ...OPTS(['A', 'B'], ['正确', '错误']), type: 'judge' }
+  expect(isJudgeQuestionType(q.type)).toBe(true)
+  expect(isJudgeQuestionType('truefalse')).toBe(true)
+  expect(isJudgeQuestionType('judge-like')).toBe(false)
+  expect(questionLabel({ type: q.type as 'truefalse' }, 'judge')).toBe('判断题')
+  expect(questionLabel({ type: 'truefalse' }, '判断')).toBe('判断')
+  expect(normKeys(q.type, 'T')).toEqual(['A'])
+  expect(normKeys(q.type, '错误')).toEqual(['B'])
+  expect(optionListHtml(q)).toBe(optionListHtml({ ...q, type: 'truefalse' }))
+  expect(q.type).toBe('judge')
 })

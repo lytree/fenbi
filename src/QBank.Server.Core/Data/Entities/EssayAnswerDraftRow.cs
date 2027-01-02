@@ -12,6 +12,7 @@ public sealed class EssayAnswerDraftRow
     [Column("record_gid")] public string RecordGid { get; set; } = "";
     [Column("question_gid")] public string QuestionGid { get; set; } = "";
     [Column("text")] public string Text { get; set; } = "";
+    [Column("sections_json")] public string? SectionsJson { get; set; }
     [ConcurrencyCheck, Column("revision")] public int Revision { get; set; }
     [Column("received_at")] public long ReceivedAt { get; set; }
 }

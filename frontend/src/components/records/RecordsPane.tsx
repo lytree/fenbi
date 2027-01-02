@@ -1,3 +1,5 @@
+import {frozenWritingWordReview} from '../../shared/domain/longText'
+import {readableTranslation} from '../../shared/domain/translation-sentences'
 import {webState} from '../../shared/api/web-state'
 import { useActionMenu } from '../common/action-menu'
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -287,11 +289,12 @@ export default defineComponent({
 
       // 选择题两格：正确答案 / 你的答案（按对错着色）；填空与主观题把两边都整段铺开
       const cells: GridCell[] = []
+      const words=frozenWritingWordReview(a.snapshot?.content,a.userAnswer)
       const std = answerText(a.type, a.answer)
       if (blank) {
         cells.push({
           k: '你的答案',
-          v: a.userAnswer.trim() ? renderStem(a.userAnswer) : '<span class="pv-ph">未作答</span>',
+          v: a.userAnswer.trim() ? renderStem(readableTranslation(a.snapshot?.content,a.userAnswer)??a.userAnswer) : '<span class="pv-ph">未作答</span>',
           cls: userCls(result.cls),
           long: true,
         })
@@ -305,11 +308,12 @@ export default defineComponent({
         cells.push({ k: '正确答案', v: std ? esc(std) : '—', cls: 'g' })
         cells.push({
           k: '你的答案',
-          v: a.userAnswer.trim() ? esc(answerText(a.type, a.userAnswer)) : '未作答',
+          v: a.userAnswer.trim() ? esc(readableTranslation(a.snapshot?.content,a.userAnswer)??answerText(a.type, a.userAnswer)) : '未作答',
           cls: userCls(result.cls),
         })
       }
 
+      if(words)cells.push({k:'实际词数',v:esc(words),cls:'',long:true})
       return (
         <div class={['pv-q', 'static', `r-${result.cls}`]} data-uid={String(a.no)}>
           <div class="pv-tagrow">

@@ -910,9 +910,9 @@ export default defineComponent({
 
         {historyOpen.value ? (
           <div class="lc-mask" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) historyOpen.value = false }}>
-            <div class="lc-modal lc-modal-wide" role="dialog" aria-modal="true" aria-label="历史记录">
+            <div class={['lc-modal', 'lc-modal-wide', replayView.value && 'lc-replay-modal']} role="dialog" aria-modal="true" aria-label={replayView.value ? '速算回放' : '历史记录'}>
               <header class="lc-modal-head">
-                <h2>历史记录</h2>
+                <h2>{replayView.value ? '速算回放' : '历史记录'}</h2>
                 <div class="lc-modal-head-actions">
                   {legacyView.value&&historyRows.value.length&&!backendStorage() ? <button class="ghost sm" onClick={clearHistory}>清除旧记录</button> : null}
                   <button class="lc-x" aria-label="关闭" onClick={() => { historyOpen.value = false }}>×</button>

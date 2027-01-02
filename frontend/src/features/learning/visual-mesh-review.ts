@@ -13,7 +13,14 @@ export function visualMeshQuestionFingerprint(a:Pick<LearningAnswer,'type'|'stem
  if(!['single','multi','uncertain','truefalse','judge','fill','subjective','match','order'].includes(a.type))return null
  const type=a.type==='judge'||a.type==='truefalse'?'TRUE_FALSE':a.type.toUpperCase()
  if(!Array.isArray(a.options)||a.options.some(o=>typeof o.key!=='string'||typeof o.text!=='string'))return null
- const text=(v:unknown)=>v==null?'':typeof v==='string'?v:null
+ // The report DTO emits JSON objects for stored response/grading specifications.
+ // Canonical JSON is only a candidate: the caller must still match the server's exact fingerprint.
+ const text=(v:unknown):string|null=>{
+  if(v==null)return ''
+  if(typeof v==='string')return v
+  if(typeof v!=='object')return null
+  try{return JSON.stringify(v)??null}catch{return null}
+ }
  const response=text(a.responseJson),grading=text(a.gradingJson)
  if(response===null||grading===null)return null
  const parts=['type='+type,'stem='+a.stem,'material='+a.material,...a.options.map(o=>'option='+o.key+':'+o.text),'answer='+a.answer,'analysis='+a.analysis,'keywords='+(a.keywords??''),'response='+response,'grading='+grading]

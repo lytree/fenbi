@@ -10,6 +10,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.EditText
+import androidx.core.widget.doAfterTextChanged
+import com.lytree.qbank.engine.AuthoredStructuredItems
+import com.lytree.qbank.engine.SevenGapProjection
+import com.lytree.qbank.engine.SevenGapScratch
 import androidx.core.content.ContextCompat
 import com.lytree.qbank.R
 import com.lytree.qbank.data.model.AnswerState
@@ -34,6 +39,7 @@ class StructuredAnswerView(
 ) : LinearLayout(context) {
 
     var onCommit: ((payload: Any, summary: String) -> Unit)? = null
+    var onGapScratch: ((SevenGapScratch)->Unit)?=null
 
     private val density = resources.displayMetrics.density
     private val textColor = ContextCompat.getColor(context, if (night) R.color.fb_night_text_body else R.color.fb_text_body)
@@ -53,9 +59,11 @@ class StructuredAnswerView(
         q: Question,
         state: AnswerState?,
         legacySummary: String,
-        readOnly: Boolean
+        readOnly: Boolean,
+        gapScratch:SevenGapScratch?=null
     ) {
         removeAllViews()
+        val projection=SevenGapProjection.from(q);if(!readOnly&&projection!=null){bindSevenGaps(projection,state,legacySummary,gapScratch);return}
         val spec = ResponseSpec.fromJson(q.responseJson)
         when (q.type) {
             QuestionType.MATCH -> bindMatch(q, spec, state, legacySummary, readOnly)
@@ -71,11 +79,9 @@ class StructuredAnswerView(
         legacy: String,
         readOnly: Boolean
     ) {
-        val standard = ResponsePayloads.matchFromSummary(q.answer)
-        val lefts = spec?.lefts?.takeIf { it.isNotEmpty() }
-            ?: standard.keys.map { ResponseItem(it, it) }
-        val rights = spec?.rights?.takeIf { it.isNotEmpty() }
-            ?: standard.values.distinct().map { ResponseItem(it, it) }
+        val lefts=AuthoredStructuredItems.read(q.responseJson,"lefts","match",true)
+        val rights=AuthoredStructuredItems.read(q.responseJson,"rights","match")
+        if(lefts.isEmpty()||rights.size<lefts.size){val original=state?.summary?.takeIf{it.isNotBlank()}?:legacy;addView(label(if(readOnly)"本次配对结果" else "每行填写左项=右项",13f,metaColor));if(readOnly)addView(label(original.ifBlank{"未作答"},16f,textColor))else addView(EditText(context).apply{setTextColor(textColor);textSize=16f*fontScale;minLines=3;inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE;contentDescription="配对文字作答";setText(original);doAfterTextChanged{val text=it?.toString().orEmpty();onCommit?.invoke(text,text)}});return}
         val initial = ResponsePayloads.match(state)
             ?: ResponsePayloads.matchFromSummary(legacy)
         val editor = StructuredAnswerEditor(StructuredAnswerEditor.Type.MATCH, initial)
@@ -184,6 +190,41 @@ class StructuredAnswerView(
         refresh()
     }
 
+    private fun bindSevenGaps(p:SevenGapProjection,state:AnswerState?,legacy:String,initial:SevenGapScratch?){
+        val model=StructuredAnswerEditor(StructuredAnswerEditor.Type.MATCH,ResponsePayloads.match(state)?:ResponsePayloads.matchFromSummary(legacy))
+        var scratch=(initial?:SevenGapScratch.empty(p)).verified(p)
+        fun emit(){val pairs=model.pairs();onCommit?.invoke(pairs,pairs.entries.sortedBy{it.key}.joinToString(";"){it.key+"="+it.value})}
+        fun refresh(){
+            removeAllViews()
+            val gap=scratch.gap;val selected=model.pairs()[gap];val excluded=scratch.excluded[gap].orEmpty()
+            fun name(id:String)=p.lefts.indexOfFirst{it.id==id}.let{if(it<0)id else "第 "+(it+1)+" 空"}
+            addView(label("阅读与空位 · "+model.pairs().size+"/5",14f,textColor))
+            val modes=LinearLayout(context).apply{orientation=HORIZONTAL}
+            modes.addView(action("当前段",true){scratch=scratch.copy(full=false);onGapScratch?.invoke(scratch);refresh()}.apply{isSelected=!scratch.full})
+            modes.addView(action("全文",true){scratch=scratch.copy(full=true);onGapScratch?.invoke(scratch);refresh()}.apply{isSelected=scratch.full})
+            addView(modes)
+            val material=if(scratch.full)p.paragraphs.joinToString("\n") else p.paragraphs[p.byGap.getValue(gap)]
+            addView(label(material,15f,textColor).apply{contentDescription="阅读材料";setPadding(dp(6),dp(8),dp(6),dp(8))})
+            val nav=LinearLayout(context).apply{orientation=HORIZONTAL}
+            p.lefts.forEachIndexed{i,l->nav.addView(action((i+1).toString()+(if(model.pairs().containsKey(l.id))" ✓" else ""),true){scratch=scratch.copy(gap=l.id);onGapScratch?.invoke(scratch);refresh()}.apply{minWidth=dp(40);layoutParams=LayoutParams(0,LayoutParams.WRAP_CONTENT,1f);contentDescription="选择第 "+(i+1)+" 空";isSelected=l.id==gap})}
+            addView(nav);addView(label(name(gap)+" · "+(selected?:"未作答"),14f,textColor))
+            p.rights.forEachIndexed{i,right->
+                val used=model.pairs().entries.firstOrNull{it.value==right.id}?.key
+                val owned=used==gap;val marked=right.id in excluded
+                val row=LinearLayout(context).apply{orientation=VERTICAL;setPadding(dp(6),dp(6),dp(6),dp(6))}
+                row.addView(label(('A'+i).toString()+"  "+right.text,15f,if(marked)metaColor else textColor).apply{if(marked)paintFlags=paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG})
+                if(used!=null)row.addView(label(if(owned)"本空已选" else "已用于 "+name(used),13f,metaColor))
+                else if(marked)row.addView(label("本空已排除",13f,metaColor))
+                val actions=LinearLayout(context).apply{orientation=HORIZONTAL;gravity=Gravity.END}
+                if(used!=null)actions.addView(action("解除",true){if(model.removePair(used)){emit();refresh()}}.apply{contentDescription="解除 "+name(used)+" 的 "+right.id})
+                else actions.addView(action("选择",!marked){if(model.assign(gap,right.id)){emit();refresh()}}.apply{contentDescription="选择 "+right.id})
+                actions.addView(action(if(marked)"恢复" else "排除",!owned){val next=excluded.toMutableSet();if(marked)next.remove(right.id) else next.add(right.id);scratch=scratch.copy(excluded=scratch.excluded+(gap to next));onGapScratch?.invoke(scratch);refresh()}.apply{contentDescription=(if(marked)"恢复 " else "排除 ")+right.id})
+                row.addView(actions);addView(row)
+            }
+        }
+        refresh()
+    }
+
     private fun bindOrder(
         q: Question,
         spec: ResponseSpec?,
@@ -191,10 +232,21 @@ class StructuredAnswerView(
         legacy: String,
         readOnly: Boolean
     ) {
-        val standard = ResponsePayloads.orderFromSummary(q.answer)
-        val fragments = spec?.fragments?.takeIf { it.isNotEmpty() }
-            ?: standard.map { ResponseItem(it, it) }
-        val initial = ResponsePayloads.order(state) ?: ResponsePayloads.orderFromSummary(legacy)
+        val fragments=AuthoredStructuredItems.read(q.responseJson,"fragments","order",checkCount=true)
+        val original=(state?.summary?.takeIf{it.isNotBlank()}?:legacy).ifBlank{ResponsePayloads.order(state)?.joinToString(",").orEmpty()}
+        val initial=ResponsePayloads.order(state)?:ResponsePayloads.orderFromSummary(original)
+        // Missing/invalid authored bank or unknown old IDs: preserve raw text, do not offer guessed choices.
+        if(fragments.isEmpty()||initial.distinct().size!=initial.size||initial.any{id->fragments.none{it.id==id}}||(original.isNotBlank()&&initial.isEmpty())){
+            addView(label(if(readOnly)"本次排序结果" else "按顺序填写片段编号（以逗号分隔）",13f,metaColor))
+            if(readOnly)addView(label(original.ifBlank{"未作答"},16f,textColor))
+            else addView(EditText(context).apply{
+                setTextColor(textColor);textSize=16f*fontScale;minLines=3;gravity=Gravity.TOP or Gravity.START
+                inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                contentDescription="排序文字作答";hint="片段编号";setText(original)
+                doAfterTextChanged{val text=it?.toString().orEmpty();onCommit?.invoke(text,text)}
+            })
+            return
+        }
         val editor = StructuredAnswerEditor(StructuredAnswerEditor.Type.ORDER, initialOrder = initial)
         val selected = initial.toMutableSet()
 
@@ -276,9 +328,9 @@ class StructuredAnswerView(
         addView(selectedTitle)
         addView(selectedBox)
         val availableTitle = label("待选片段", 14f, textColor)
-        addView(availableTitle)
-        addView(availableBox)
         if (!readOnly) {
+            addView(availableTitle)
+            addView(availableBox)
             addActions(
                 onUndo = { if (editor.undo()) { selected.clear(); selected.addAll(editor.order()); emit(); refresh() } },
                 onClear = {

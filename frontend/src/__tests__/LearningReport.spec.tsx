@@ -11,6 +11,7 @@ const { api } = vi.hoisted(() => ({
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import LearningReport from '../components/learning/LearningReport'
+import {sentenceAnswer} from '../shared/domain/translation-sentences'
 import type { LearningAnswer, LearningRecord } from '../features/learning/learning-model'
 import { probeQuestionMotion } from './question-motion-probe'
 
@@ -60,7 +61,7 @@ describe('LearningReport 连续复盘导航', () => {
     api.record.mockResolvedValue(record)
     wrapper = mount(LearningReport, {
       attachTo: document.body,
-      props: { initialGid: 'record-1', onBack: vi.fn(), onPractice: vi.fn() },
+      props: { initialGid: record.gid, onBack: vi.fn(), onPractice: vi.fn() },
     })
     await flushPromises()
     await nextTick()
@@ -80,6 +81,61 @@ describe('LearningReport 连续复盘导航', () => {
       expect(button.attributes('title')).toBeTruthy()
       expect(button.get('svg').attributes('aria-hidden')).toBe('true')
     }
+  })
+  it('只显示冻结数值配置，不重判原成绩或用当前题库配置冒充旧卷', async () => {
+    const explicit = {kind:'number',number:{toleranceAbs:0.1,toleranceMode:'abs',unit:'cm',unitRequired:true}}
+    const current = {kind:'number',number:{toleranceAbs:0.9,unit:'kg',unitRequired:false}}
+    const w = await mountReport([
+      {...answer(0,false),type:'fill',answer:'12 cm',userAnswer:'11.98 cm',earned:0,full:2,responseJson:explicit},
+      {...answer(1,false),type:'fill',answer:'12 kg',userAnswer:'12',responseJson:current,hasSnapshot:false},
+      {...answer(2,false),type:'fill',answer:'12',userAnswer:'12',responseJson:{kind:'number'}}
+    ])
+    const values=w.findAll('[aria-label="冻结数值判分配置"]')
+    expect(values).toHaveLength(1);expect(values[0].text()).toContain('绝对容差 0.1');expect(values[0].text()).toContain('单位必填')
+    expect(w.text()).not.toContain('绝对容差 0.9')
+    expect(record.answers[0].earned).toBe(0);expect(record.answers[0].userAnswer).toBe('11.98 cm')
+  })
+  it('进行中记录即使带数值规格也不显示冻结判分配置', async () => {
+    const previous={status:record.status,submittedAt:record.submittedAt}
+    record.status='ongoing';record.submittedAt=0
+    try {
+      const w=await mountReport([{...answer(0,false),type:'fill',responseJson:{kind:'number',unit:'cm',unitRequired:true}}])
+      expect(w.find('[aria-label="冻结数值判分配置"]').exists()).toBe(false)
+    } finally {record.status=previous.status;record.submittedAt=previous.submittedAt}
+  })
+  it('普通已交卷只读草稿纸默认折叠，保持原文字，不渲染为HTML或计分',async()=>{
+    const state={text:'B',blanks:[],pairs:{},order:[],scratch:'  2 + 2\n<em>4</em>  '},before={...record}
+    Object.assign(record,{gid:'web-session',clientSessionId:'session',status:'done',scope:'paper',gradingVersion:'web-local-v1',sourceKey:''})
+    try {
+      const w=await mountReport([{...answer(0,true),gradingVersion:'web-local-v1',answerState:state},{...answer(1,false),gradingVersion:'web-local-v1',answerState:{...state,scratch:'other'},hasSnapshot:false}])
+      const rows=w.findAll('[aria-label="交卷时草稿纸"]');expect(rows).toHaveLength(1)
+      expect((rows[0].element as HTMLDetailsElement).open).toBe(false);expect(rows[0].get('summary').text()).toContain('不计分')
+      expect(rows[0].get('pre').element.textContent).toBe(state.scratch);expect(rows[0].find('em').exists()).toBe(false);expect(rows[0].find('textarea').exists()).toBe(false)
+      expect(record.answers[0].earned).toBe(2);expect(record.answers[0].answerState).toEqual(state)
+    } finally {Object.assign(record,before);delete (record as LearningRecord).sourceKey}
+  })
+  it('普通冻结复盘显示配对及排序公开文字而非内部ID，旧无快照不猜',async()=>{
+    const responseJson={kind:'match',lefts:[{id:'left-1',text:'甲词'},{id:'left-2',text:'乙词'}],rights:[{id:'right-1',text:'释义甲'},{id:'right-2',text:'释义乙'}]}
+    const w=await mountReport([
+      {...answer(0,false),type:'match',responseJson,answer:'left-1=right-1；left-2=right-2',userAnswer:'left-1=right-2',answerState:{pairs:{'left-1':'right-2'}}},
+      {...answer(1,true),type:'order',responseJson:{kind:'order',fragments:[{id:'first-frag',text:'先阅读'},{id:'second-frag',text:'再回答'}]},answer:'first-frag,second-frag',userAnswer:'first-frag,second-frag',answerState:{version:1,kind:'order',payload:['first-frag','second-frag']}},
+      {...answer(2,false),type:'match',responseJson,answer:'left-1=right-1',userAnswer:'left-1=right-2',answerState:{pairs:{'left-1':'right-2'}},hasSnapshot:false},
+    ])
+    const cards=w.findAll('.lr-comparison')
+    expect(cards[0].get('.is-right strong').text()).toContain('甲词 → 释义甲');expect(cards[0].get('.is-mine strong').text()).toContain('甲词 → 释义乙')
+    expect(cards[1].get('.is-right strong').text()).toContain('先阅读 → 再回答');expect(cards[1].get('.is-mine strong').text()).toContain('先阅读 → 再回答')
+    expect(cards[2].get('.is-mine strong').text()).toContain('left-1');expect(record.answers[0].earned).toBe(0)
+  })
+  it('文言翻译复盘按冻结原句和真实逐句译文对应，坏帧不猜',async()=>{
+    const parts=[{id:'s1',text:'学而时习之'},{id:'s2',text:'不亦说乎'}],text=sentenceAnswer(parts,{s2:'不是很愉快吗'})
+    const responseJson={version:1,kind:'longText',taskKind:'translation',translationSentences:parts}
+    const w=await mountReport([
+      {...answer(0,false),type:'subjective',stem:'翻译原句',material:'学而时习之\n不亦说乎',responseJson,userAnswer:text},
+      {...answer(1,false),type:'subjective',stem:'翻译原句',material:'学而时习之\n已改原文',responseJson,userAnswer:text}
+    ])
+    const rows=w.findAll('[aria-label="原句与译文对照"] li');expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('学而时习之');expect(rows[0].text()).toContain('未作答');expect(rows[1].text()).toContain('不亦说乎');expect(rows[1].text()).toContain('不是很愉快吗')
+    expect(record.answers[0].userAnswer).toBe(text);expect(w.findAll('.lr-comparison')[1].get('.is-mine strong').text()).toContain('【逐句翻译')
   })
   it('中心自动判分 rev2 不冒充人工修订，真实人工评分仍显示', async () => {
     const w = await mountReport([

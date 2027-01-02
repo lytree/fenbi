@@ -72,10 +72,19 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["id", "text"],
+              "required": [
+                "id",
+                "text"
+              ],
               "properties": {
-                "id": {"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"},
-                "text": {"type":"string","minLength":1}
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1
+                }
               }
             }
           }
@@ -145,6 +154,11 @@
             "minimum": 1,
             "maximum": 100000
           },
+          "formatHint": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
           "rubric": {
             "type": "array",
             "maxItems": 80,
@@ -180,8 +194,35 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "answerFormat": {
+            "enum": [
+              "notice-v1",
+              null
+            ]
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "answerFormat": {
+                  "const": "notice-v1"
+                }
+              },
+              "required": [
+                "answerFormat"
+              ]
+            },
+            "then": {
+              "properties": {
+                "kind": {
+                  "const": "application"
+                }
+              }
+            }
+          }
+        ]
       }
     }
   }

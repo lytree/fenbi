@@ -25,6 +25,7 @@ export interface ImportOptionDraft {
 }
 
 export interface ImportQuestionDraft {
+  cloze?: boolean
   tempId: string
   selected: boolean
   type: string
@@ -81,7 +82,7 @@ export function normalizeImportType(raw: unknown): string {
     多选题: 'multi', 多项选择: 'multi', multiple: 'multi', multiple_choice: 'multi',
     不定项: 'uncertain', 不定项选择: 'uncertain',
     判断题: 'judge', 判断: 'judge', truefalse: 'judge', true_false: 'judge',
-    填空题: 'fill', 填空: 'fill', blank: 'fill',
+    填空题: 'fill', 填空: 'fill', blank: 'fill', cloze: 'fill', 完形: 'fill', 完形填空: 'fill', 完形填空题: 'fill',
     数值题: 'numeric', 数字题: 'numeric', number: 'numeric',
     简答题: 'subjective', 论述题: 'subjective', 申论: 'subjective',
     配对题: 'match', 匹配题: 'match', matching: 'match',
@@ -126,6 +127,7 @@ export function draftQuestions(candidate: ImportCandidateDto | null, candidateIn
     tempId: raw.tempId ? `${candidateIndex}:${raw.tempId}` : `${candidateIndex}:row-${index + 1}`,
     selected: true,
     type: normalizeImportType(raw.type || 'single'),
+    cloze: raw.cloze === true || ['cloze', '完形', '完形填空', '完形填空题'].includes(String(raw.type ?? '')),
     stem: raw.stem ?? '',
     material: raw.material ?? '',
     options: optionsOf(raw.options),
@@ -293,6 +295,7 @@ export function commitQuestions(
       tempId: originalTempId(question.tempId),
       selected: question.selected,
       type: question.type,
+      ...(question.type === 'fill' && question.cloze ? { cloze: true } : {}),
       stem: question.stem,
       material: question.material,
       options: question.options.map((option) => ({ key: option.key, text: option.text })),

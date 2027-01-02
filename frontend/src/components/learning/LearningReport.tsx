@@ -1,3 +1,8 @@
+import {frozenWritingWordReview} from '../../shared/domain/longText'
+import {frozenNumericReview} from '../../shared/domain/numeric-review'
+import {frozenScratchReview} from '../../shared/domain/frozen-scratch-review'
+import {readableTranslation,frozenTranslationRows} from '../../shared/domain/translation-sentences'
+import {frozenStructuredLabels} from '../../shared/domain/frozen-structured-review'
 import { LearnerGlyph, LearnerIconLabel } from './LearnerIcon'
 import PrivateRecordTransferPanel from '../grading/PrivateRecordTransferPanel'
 import {observeStudyGeneration} from '../../features/learning/study-recovery'
@@ -17,6 +22,7 @@ import LearningGradingBatch from './LearningGradingBatch'
 import VisualImageReview from './VisualImageReview'
 import VisualCubeReview from './VisualCubeReview'
 import VisualMeshReview from './VisualMeshReview'
+import MaterialEvidenceReview from './MaterialEvidenceReview'
 import type { PropType } from 'vue'
 import type { Question, QuestionType } from '../../types'
 import { answerToQuestion } from '../../features/learning/learning-model'
@@ -411,6 +417,12 @@ export default defineComponent({
       const keys = normKeys(a.type, a.answer)
       const userKeys = normKeys(a.type, a.userAnswer)
       const choice = hasChoiceOptions(a.type)
+      const wordReview=a.hasSnapshot?frozenWritingWordReview(a,a.userAnswer):null
+      const numericReview=record.value&&record.value.submittedAt>0&&['done','submitted'].includes(record.value.status)?frozenNumericReview(a.type,a.responseJson,a.hasSnapshot):null
+      const scratchReview=frozenScratchReview(record.value,a)
+      const ordinaryCompleted=!!record.value&&record.value.submittedAt>0&&['done','submitted'].includes(record.value.status)&&['paper','scope','wrong','record_wrong','favorite','review_due','manual'].includes(record.value.scope)&&record.value.sourceKey!=='private-paper'&&!(a.privatePageCount??0)
+      const structuredReview=ordinaryCompleted?frozenStructuredLabels(a):null
+      const translationRows=ordinaryCompleted&&a.hasSnapshot?frozenTranslationRows(a,a.userAnswer):null
       return (
         <section class="lr-comparison" aria-label="答案对比" onClick={openImage}>
           <h3 class="lr-comparison-title">答案对比与评分</h3>
@@ -418,10 +430,13 @@ export default defineComponent({
             ? <><div class="lr-revealed-options" innerHTML={optionListHtml(answerToQuestion(a), { keys, userKeys })}></div><div class="lr-answer-grid learner-answer-line"><div class="is-right"><span>正确答案</span><strong>{answerText(a.type,a.answer)||'待补答案'}</strong></div><div class={['is-mine','is-'+statusOf(a)]}><span>你的答案</span><strong>{answerText(a.type,a.userAnswer)||'未作答'}</strong></div><div class="learner-answer-score"><span>得分</span><strong>{roundScore(a.earned)} / {roundScore(a.full)}</strong></div></div></>
             : (
               <div class="lr-answer-grid">
-                <div class="is-right"><span>正确答案 / 参考答案</span><strong>{answerText(a.type, a.answer) || referenceAnswerFallback(answerToQuestion(a))}</strong></div>
-                <div class="is-mine"><span>你的答案</span><strong>{structuredAnswer(a)}</strong></div>
+                <div class="is-right"><span>正确答案 / 参考答案</span><strong>{structuredReview?.reference??(answerText(a.type, a.answer) || referenceAnswerFallback(answerToQuestion(a)))}</strong></div>
+                                <div class="is-mine"><span>你的答案</span>{translationRows?<ol class="lr-translation-concordance" aria-label="原句与译文对照">{translationRows.map(row=><li key={row.number}><b>第 {row.number} 句</b><div><small>原文</small><p>{row.source}</p></div><div><small>译文</small><p>{row.translation??'未作答'}</p></div></li>)}</ol>:<strong>{structuredReview?.user??structuredAnswer(a)}</strong>}</div>
               </div>
             )}
+          {wordReview&&<div class="le-writing-hint lr-word-review" aria-label="冻结写作词数">{wordReview}</div>}
+          {numericReview&&<div class="le-writing-hint lr-word-review" aria-label="冻结数值判分配置">{numericReview}</div>}
+          {scratchReview&&<details class="lr-analysis lr-frozen-scratch" aria-label="交卷时草稿纸"><summary>草稿纸（不计分）</summary><pre>{scratchReview}</pre></details>}
           <div class="lr-score-line">
             {!choice && <span>得分 <b>{roundScore(a.earned)}</b> / {roundScore(a.full)}</span>}
             <span>{isHumanRevised(a) ? '人工已确认' : a.pendingReview ? '尚未最终评分' : a.reviewStatus === 'confirmed' ? '记录已确认' : '系统/记录结果'}</span>
@@ -599,6 +614,7 @@ export default defineComponent({
                   <div innerHTML={renderMaterial(c.material)}></div></details> : null}
                 <div class="lr-stem" innerHTML={renderStem(c.stem) || '（题干缺失）'} onClick={openImage}></div>
                 <Comparison a={c} />
+                <MaterialEvidenceReview key={c.position} material={c.material} grading={c.gradingJson} snapshot={c.hasSnapshot} />
                 {c.note ? <div class="lr-note"><b>我的笔记</b><p>{c.note}</p></div> : null}
                 <nav class="lr-pager" aria-label="复盘题目操作">
                   <div class="lr-pager-nav">
@@ -647,6 +663,8 @@ export default defineComponent({
 
 /** 结构化答案优先使用冻结的作答状态；不重新判分，不从当前题目推断历史答案。 */
 function structuredAnswer(a:LearningAnswer):string {
+  const translation=a.hasSnapshot?readableTranslation(a,a.userAnswer):null
+  if(translation!==null)return translation+((a.privatePageCount??0)>0?' · 私有答卷图片 '+a.privatePageCount+' 页':'')
   if(a.type==='subjective'&&(a.privatePageCount??0)>0)return (a.userAnswer.trim()?a.userAnswer+' · ':'')+'私有答卷图片 '+a.privatePageCount+' 页'
   let state=a.answerState
   if(typeof state==='string'){try{state=JSON.parse(state)}catch{/* old summary */}}

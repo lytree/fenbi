@@ -153,7 +153,7 @@ const TYPE_BY_NAME: Record<string, QuestionType> = {
   不定项: 'uncertain', 不定项选择: 'uncertain', 不定项选择题: 'uncertain',
   uncertain: 'uncertain', partial: 'uncertain', 3: 'uncertain',
   判断: 'truefalse', 判断题: 'truefalse', judge: 'truefalse', truefalse: 'truefalse', tf: 'truefalse', bool: 'truefalse', 4: 'truefalse',
-  填空: 'fill', 填空题: 'fill', fill: 'fill', blank: 'fill', cloze: 'fill', 5: 'fill',
+  填空: 'fill', 填空题: 'fill', fill: 'fill', blank: 'fill', cloze: 'fill', 完形: 'fill', 完形填空: 'fill', 完形填空题: 'fill', 5: 'fill',
   主观: 'subjective', 主观题: 'subjective', 简答: 'subjective', 申论: 'subjective',
   材料分析: 'subjective', 论述: 'subjective', essay: 'subjective', subjective: 'subjective', 6: 'subjective',
   配对: 'match', 配对题: 'match', 连线: 'match', 连线题: 'match', match: 'match', matching: 'match', 7: 'match',
@@ -390,6 +390,11 @@ export function parseSheetRows(rows: unknown[][], fallbackName: string): SheetPa
     q.type = type
     q.options = options
     q.answer = normalizeAnswerFor(type, answerRaw)
+    // 完形填空复用填空作答容器，但必须保留题型标识：整卷交卷前可改、不出分、不揭示答案。
+    const rawTypeKey = normHeader(typeRaw)
+    if (type === 'fill' && (rawTypeKey === 'cloze' || rawTypeKey.includes('完形'))) {
+      q.responseSpec = { version: 1, kind: 'blanks', cloze: true }
+    }
     if (q.answer && type === 'truefalse' && !TF_TRUE.has(q.answer) && !TF_FALSE.has(q.answer)) {
       notes.push({ level: 'warn', message: `第 ${lineNo} 行 · 判断题答案「${q.answer}」认不出，按待补答案处理` })
       q.answer = ''

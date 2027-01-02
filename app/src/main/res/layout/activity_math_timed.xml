@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" style="@style/FbPage">
+ <com.lytree.qbank.ui.widget.FbTitleBar android:id="@+id/titleBar" android:layout_width="match_parent" android:layout_height="wrap_content"/>
+ <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="@dimen/fb_space_12" android:textColor="@color/fb_text_secondary" android:accessibilityLiveRegion="polite"/>
+ <ScrollView android:id="@+id/scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
+  <LinearLayout android:id="@+id/body" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="@dimen/fb_content_padding_h">
+   <LinearLayout android:id="@+id/catalog" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"/>
+   <LinearLayout android:id="@+id/attempt" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+    <TextView android:id="@+id/clock" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="20sp" android:textStyle="bold" android:textColor="@color/fb_text_title"/>
+    <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content"><LinearLayout android:id="@+id/nav" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal"/></HorizontalScrollView>
+    <LinearLayout android:id="@+id/material" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"/>
+    <TextView android:id="@+id/questionLabel" android:layout_width="match_parent" android:layout_height="wrap_content" android:textStyle="bold" android:textColor="@color/fb_text_title"/>
+    <LinearLayout android:id="@+id/stem" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"/>
+    <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content"><LinearLayout android:id="@+id/formulas" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal"/></HorizontalScrollView>
+    <EditText android:id="@+id/answer" android:saveEnabled="false" android:layout_width="match_parent" android:layout_height="wrap_content" android:minLines="5" android:gravity="top|start" android:textSize="16sp" android:textColor="@color/fb_text_body" android:inputType="textMultiLine" android:hint="正式答卷文字及公式"/>
+    <TextView android:id="@+id/receipt" android:layout_width="match_parent" android:layout_height="wrap_content" android:accessibilityLiveRegion="polite" android:textColor="@color/fb_text_secondary"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+     <com.google.android.material.button.MaterialButton android:id="@+id/save" style="@style/FbPrimaryButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="发送正式答案"/>
+     <com.google.android.material.button.MaterialButton android:id="@+id/discard" style="@style/FbGhostButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="放弃未收文字"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/preview" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"/>
+    <LinearLayout android:id="@+id/originals" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"/>
+    <LinearLayout android:id="@+id/result" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"/>
+   </LinearLayout>
+  </LinearLayout>
+ </ScrollView>
+ <LinearLayout android:id="@+id/bottomBar" style="@style/FbBottomBar" android:orientation="horizontal">
+  <com.google.android.material.button.MaterialButton android:id="@+id/refresh" style="@style/FbGhostButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="核对中心"/>
+  <com.google.android.material.button.MaterialButton android:id="@+id/submit" style="@style/FbPrimaryButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="交卷冻结" android:visibility="gone"/>
+ </LinearLayout>
+</LinearLayout>

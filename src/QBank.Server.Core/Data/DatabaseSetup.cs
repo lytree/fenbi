@@ -75,7 +75,7 @@ public static class DatabaseSetup
             CREATE TABLE IF NOT EXISTS essay_answer_drafts(
                 account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
                 record_gid TEXT NOT NULL, question_gid TEXT NOT NULL, text TEXT NOT NULL,
-                revision INTEGER NOT NULL, received_at BIGINT NOT NULL,
+                revision INTEGER NOT NULL, received_at BIGINT NOT NULL, sections_json TEXT NULL,
                 PRIMARY KEY(account_id,record_gid,question_gid)
             );
             """);
@@ -90,6 +90,17 @@ public static class DatabaseSetup
                 PRIMARY KEY(account_id,record_gid)
             );
             CREATE UNIQUE INDEX IF NOT EXISTS ux_essay_attempt_start ON essay_attempts(account_id,client_start_id);
+            """);
+        // Server-owned maths timed attempts; additive on SQLite and PostgreSQL.
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS math_timed_attempts(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                record_gid TEXT NOT NULL, client_start_id TEXT NOT NULL, paper_gid TEXT NOT NULL,
+                paper_revision INTEGER NOT NULL, paper_hash TEXT NOT NULL, selection_json TEXT NOT NULL,
+                started_at BIGINT NOT NULL, deadline_at BIGINT NOT NULL, submitted_at BIGINT NOT NULL,
+                revision INTEGER NOT NULL, PRIMARY KEY(account_id,record_gid)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_math_attempt_start ON math_timed_attempts(account_id,client_start_id);
             """);
         // Private original binaries are isolated from ordinary media and JSON sync; both providers.
         db.Database.ExecuteSqlRaw("""
@@ -162,12 +173,13 @@ public static class DatabaseSetup
             CREATE UNIQUE INDEX IF NOT EXISTS ux_ai_job_active ON ai_grading_job_items(account_id,record_gid,question_gid) WHERE state IN ('queued','running');
             """);
         // Existing V1.X database may have the legacy job table already.
-        foreach(var (column,sqliteSql,postgresSql) in new[]{
-            ("report_mode","ALTER TABLE ai_grading_job_items ADD COLUMN report_mode TEXT NOT NULL DEFAULT 'standard'","ALTER TABLE ai_grading_job_items ADD COLUMN IF NOT EXISTS report_mode TEXT NOT NULL DEFAULT 'standard'"),
-            ("authorized_fingerprint","ALTER TABLE ai_grading_job_items ADD COLUMN authorized_fingerprint TEXT NOT NULL DEFAULT ''","ALTER TABLE ai_grading_job_items ADD COLUMN IF NOT EXISTS authorized_fingerprint TEXT NOT NULL DEFAULT ''"),
-            ("gateway_fingerprint","ALTER TABLE ai_grading_job_items ADD COLUMN gateway_fingerprint TEXT NOT NULL DEFAULT ''","ALTER TABLE ai_grading_job_items ADD COLUMN IF NOT EXISTS gateway_fingerprint TEXT NOT NULL DEFAULT ''"),
-            ("specialized_essay","ALTER TABLE ai_grading_job_items ADD COLUMN specialized_essay INTEGER NOT NULL DEFAULT 0","ALTER TABLE ai_grading_job_items ADD COLUMN IF NOT EXISTS specialized_essay INTEGER NOT NULL DEFAULT 0"),
-            ("essay_material_gids_json","ALTER TABLE ai_grading_job_items ADD COLUMN essay_material_gids_json TEXT NOT NULL DEFAULT '[]'","ALTER TABLE ai_grading_job_items ADD COLUMN IF NOT EXISTS essay_material_gids_json TEXT NOT NULL DEFAULT '[]'")})
+        foreach(var (table,column,sqliteSql,postgresSql) in new[]{
+            ("essay_answer_drafts","sections_json","ALTER TABLE essay_answer_drafts ADD COLUMN sections_json TEXT","ALTER TABLE essay_answer_drafts ADD COLUMN IF NOT EXISTS sections_json TEXT"),
+            ("ai_grading_job_items","report_mode","ALTER TABLE ai_grading_job_items ADD COLUMN report_mode TEXT NOT NULL DEFAULT 'standard'","ALTER TABLE ai_grading_job_items ADD COLUMN IF NOT EXISTS report_mode TEXT NOT NULL DEFAULT 'standard'"),
+            ("ai_grading_job_items","authorized_fingerprint","ALTER TABLE ai_grading_job_items ADD COLUMN authorized_fingerprint TEXT NOT NULL DEFAULT ''","ALTER TABLE ai_grading_job_items ADD COLUMN IF NOT EXISTS authorized_fingerprint TEXT NOT NULL DEFAULT ''"),
+            ("ai_grading_job_items","gateway_fingerprint","ALTER TABLE ai_grading_job_items ADD COLUMN gateway_fingerprint TEXT NOT NULL DEFAULT ''","ALTER TABLE ai_grading_job_items ADD COLUMN IF NOT EXISTS gateway_fingerprint TEXT NOT NULL DEFAULT ''"),
+            ("ai_grading_job_items","specialized_essay","ALTER TABLE ai_grading_job_items ADD COLUMN specialized_essay INTEGER NOT NULL DEFAULT 0","ALTER TABLE ai_grading_job_items ADD COLUMN IF NOT EXISTS specialized_essay INTEGER NOT NULL DEFAULT 0"),
+            ("ai_grading_job_items","essay_material_gids_json","ALTER TABLE ai_grading_job_items ADD COLUMN essay_material_gids_json TEXT NOT NULL DEFAULT '[]'","ALTER TABLE ai_grading_job_items ADD COLUMN IF NOT EXISTS essay_material_gids_json TEXT NOT NULL DEFAULT '[]'")})
         {
             if(db.Database.IsSqlite())
             {
@@ -180,7 +192,7 @@ public static class DatabaseSetup
                 {
                     bool Exists()
                     {
-                        using var cmd=connection.CreateCommand();cmd.CommandText="PRAGMA table_info(ai_grading_job_items)";
+                        using var cmd=connection.CreateCommand();cmd.CommandText=$"PRAGMA table_info({table})";
                         using var reader=cmd.ExecuteReader();
                         while(reader.Read()) if(reader.GetString(1)==column) return true;
                         return false;
@@ -253,6 +265,36 @@ public static class DatabaseSetup
                 key TEXT NOT NULL, request_hash TEXT NOT NULL, response_json TEXT NOT NULL,
                 created_at BIGINT NOT NULL, PRIMARY KEY(account_id,key)
             );
+            """);
+        // 完整度批量校对：单题单独设置标记 + 批次历史（撤销用）；两种数据库都保证存在。
+        var batchHistoryId = db.Database.IsSqlite()
+            ? "INTEGER PRIMARY KEY AUTOINCREMENT"
+            : "BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY";
+        db.Database.ExecuteSqlRaw($$"""
+            CREATE TABLE IF NOT EXISTS question_batch_overrides(
+                account_id TEXT NOT NULL,
+                question_gid TEXT NOT NULL,
+                paper_gid TEXT NOT NULL DEFAULT '',
+                score_manual INTEGER NOT NULL DEFAULT 0,
+                type_manual INTEGER NOT NULL DEFAULT 0,
+                updated_at BIGINT NOT NULL DEFAULT 0,
+                PRIMARY KEY(account_id, question_gid)
+            );
+            CREATE INDEX IF NOT EXISTS idx_question_batch_overrides_paper
+                ON question_batch_overrides(account_id, paper_gid);
+            CREATE TABLE IF NOT EXISTS question_batch_history(
+                id {{batchHistoryId}},
+                account_id TEXT NOT NULL,
+                batch_id TEXT NOT NULL DEFAULT '',
+                paper_gid TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL DEFAULT '',
+                value_text TEXT NOT NULL DEFAULT '',
+                payload_json TEXT NOT NULL DEFAULT '[]',
+                created_at BIGINT NOT NULL DEFAULT 0,
+                undone_at BIGINT NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_question_batch_history_paper
+                ON question_batch_history(account_id, paper_gid, id DESC);
             """);
         // Do not migrate legacy recite data on startup. Only provision explicit group storage
         // when the existing workspace schema is already present.

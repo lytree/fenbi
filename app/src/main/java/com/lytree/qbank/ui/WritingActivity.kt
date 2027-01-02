@@ -1,9 +1,13 @@
 package com.lytree.qbank.ui
 
+import com.lytree.qbank.ui.exam.EnglishInput
+import com.lytree.qbank.ui.exam.GridPaperDrawable
 import com.lytree.qbank.ui.exam.LongTextAnswer
 import com.lytree.qbank.ui.exam.LongTextRules
 import com.lytree.qbank.ui.exam.PaperTextConfig
 import com.lytree.qbank.ui.render.MathRenderer
+import com.lytree.qbank.ui.render.MaterialRenderer
+import com.lytree.qbank.ui.exam.WritingReadingState
 
 import android.content.Context
 import android.content.Intent
@@ -46,11 +50,16 @@ class WritingActivity : AppCompatActivity() {
     private var number: Int = 0
     private var night: Boolean = false
     private var fontScale: Float = 1f
+    private var paperProfile: String = ""
     private var initialText: String = ""
     private var currentText: String = ""
     private var rejecting = false
     private var restored = false
     private var closed = false
+    private var readingKey = ""
+    private var readingState = WritingReadingState()
+    private var restoredUi: Bundle? = null
+    private var hadReadingState = false
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,15 +75,21 @@ class WritingActivity : AppCompatActivity() {
         number = intent.getIntExtra(EXTRA_NUMBER, 0)
         night = intent.getBooleanExtra(EXTRA_NIGHT, false)
         fontScale = intent.getFloatExtra(EXTRA_FONT_SCALE, 1f)
+        paperProfile = intent.getStringExtra(EXTRA_PAPER_PROFILE).orEmpty()
         initialText = intent.getStringExtra(EXTRA_TEXT).orEmpty()
         val restoredText = savedInstanceState?.getString(KEY_TEXT)
         restored = restoredText != null
         currentText = restoredText ?: initialText
+        restoredUi = savedInstanceState
 
         activityScope.launch {
-            val loaded = withContext(Dispatchers.IO) { QBankDb.get(this@WritingActivity).getQuestion(qId) }
+            val loaded = withContext(Dispatchers.IO) {
+                val db = QBankDb.get(this@WritingActivity)
+                val frozen = if (recordId > 0L) db.sessionQuestions(recordId) else emptyList()
+                WritingReadingState.selectQuestion(frozen, qId) { db.getQuestion(qId) }
+            }
             if (loaded == null || isFinishing || isDestroyed) {
-                Toast.makeText(this@WritingActivity, "题目不存在，无法继续写作", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@WritingActivity, "本次作答题面不可用，原草稿未改动，请重新打开练习", Toast.LENGTH_SHORT).show()
                 finish()
                 return@launch
             }
@@ -82,7 +97,11 @@ class WritingActivity : AppCompatActivity() {
             rules = LongTextRules.forQuestion(
                 question,
                 PaperTextConfig.fromJson(intent.getStringExtra(EXTRA_PAPER_CONFIG))
+                    .copy(paperProfile = paperProfile)
             )
+            if (WritingReadingState.supports(paperProfile, question.subject)) {
+                readingKey = WritingReadingState.key(recordId, paperId, scopeKey, question)
+            }
             bindQuestion()
         }
     }
@@ -96,7 +115,7 @@ class WritingActivity : AppCompatActivity() {
             if (question.stem.isNotBlank()) {
                 append("\n")
                 append(question.stem)
-            } else if (question.material.isNotBlank()) {
+            } else if (readingKey.isEmpty() && question.material.isNotBlank()) {
                 append("\n")
                 append(question.material.take(500))
             }
@@ -124,9 +143,32 @@ class WritingActivity : AppCompatActivity() {
             b.questionSummary.contentDescription = "题干摘要：$summary"
         }
         b.requirement.text = LongTextAnswer.hint(rules)
+        val english = EnglishInput.isEnglishQuestion(question, paperProfile)
+        if (english) {
+            b.writingEdit.hint = EnglishInput.writingPlaceholder()
+            b.writingEdit.inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        if (rules.gridPaper) {
+            val density = resources.displayMetrics.density
+            val grid = GridPaperDrawable(
+                rules.gridCols,
+                b.writingEdit.lineHeight.coerceAtLeast((24 * density).toInt()),
+                ContextCompat.getColor(this, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider),
+                ContextCompat.getColor(this, if (night) R.color.fb_night_note_bg else R.color.fb_note_bg)
+            )
+            b.writingEdit.background = grid
+            b.writingEdit.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                grid.updateRowHeight(b.writingEdit.lineHeight)
+            }
+        }
         b.writingEdit.setText(currentText)
-        b.writingEdit.setSelection(b.writingEdit.text?.length ?: 0)
-        if (!restored) {
+        restoreReadingState()
+        bindReadingMaterial()
+        val selection = readingState.selection(currentText)
+        b.writingEdit.setSelection(selection.first, selection.second)
+        if (!restored && !hadReadingState) {
             b.writingEdit.requestFocus()
             b.writingEdit.post {
                 val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
@@ -150,7 +192,7 @@ class WritingActivity : AppCompatActivity() {
                     b.writingEdit.setText(before)
                     b.writingEdit.setSelection(minOf(start, end), maxOf(start, end))
                     rejecting = false
-                    Toast.makeText(this@WritingActivity, "已达字数上限，本次输入未写入", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@WritingActivity, "已达${rules.unit}数上限 ${rules.maxChars} ${rules.unit}，本次输入未写入；请先精简", Toast.LENGTH_SHORT).show()
                     return
                 }
                 currentText = candidate
@@ -202,12 +244,67 @@ class WritingActivity : AppCompatActivity() {
         b.bottomBar.setBackgroundColor(bar)
         b.questionSummary.setTextColor(title)
         b.requirement.setTextColor(meta)
+        b.btnReadingMaterial.setTextColor(ContextCompat.getColor(this, if (night) R.color.fb_night_text else R.color.fb_primary))
         b.writingEdit.setTextColor(body)
         b.writingEdit.textSize = 17f * fontScale
         b.questionSummary.textSize = 15f * fontScale
         b.requirement.textSize = 12f * fontScale
         b.charCount.textSize = 12f * fontScale
         b.charWarning.textSize = 12f * fontScale
+    }
+
+    private fun restoreReadingState() {
+        if (readingKey.isEmpty()) return
+        val prefs = getSharedPreferences("writing_reading_state", MODE_PRIVATE)
+        val saved = prefs.getString(readingKey, null)
+        val previous = WritingReadingState.decode(saved)
+        hadReadingState = previous != null
+        readingState = previous ?: WritingReadingState()
+        val state = restoredUi
+        if (state?.getString(KEY_READING_ID) == readingKey) {
+            readingState = WritingReadingState.decode(state.getString(KEY_READING_STATE)) ?: readingState
+        }
+        restoredUi = null
+    }
+
+    private fun bindReadingMaterial() {
+        if (readingKey.isEmpty() || question.material.isBlank()) return
+        b.btnReadingMaterial.visibility = View.VISIBLE
+        MaterialRenderer.render(this, b.readingMaterialContent, question.material, night, fontScale)
+        fun applyReading() {
+            b.readingMaterial.visibility = if (readingState.expanded) View.VISIBLE else View.GONE
+            b.btnReadingMaterial.text = if (readingState.expanded) "收起原文材料" else "展开原文材料"
+            if (readingState.expanded) {
+                val position = readingState.materialY
+                b.readingMaterial.post { b.readingMaterial.scrollTo(0, position) }
+            }
+        }
+        b.btnReadingMaterial.setOnClickListener {
+            if (readingState.expanded) saveReadingState()
+            readingState = readingState.copy(expanded = !readingState.expanded)
+            applyReading()
+            if (!readingState.expanded) saveReadingState()
+        }
+        applyReading()
+        b.scrollContent.post { b.scrollContent.scrollTo(0, readingState.writingY) }
+    }
+
+    private fun captureReadingState(): WritingReadingState {
+        if (readingKey.isEmpty()) return readingState
+        return readingState.copy(
+            selectionStart = b.writingEdit.selectionStart,
+            selectionEnd = b.writingEdit.selectionEnd,
+            materialY = if (readingState.expanded && b.readingMaterial.isShown) b.readingMaterial.scrollY else readingState.materialY,
+            writingY = b.scrollContent.scrollY,
+            textFingerprint = WritingReadingState.textFingerprint(b.writingEdit.text?.toString().orEmpty()),
+        )
+    }
+
+    private fun saveReadingState() {
+        if (readingKey.isEmpty()) return
+        readingState = captureReadingState()
+        getSharedPreferences("writing_reading_state", MODE_PRIVATE).edit()
+            .putString(readingKey, readingState.encode()).apply()
     }
 
     private fun renderCount() {
@@ -299,12 +396,17 @@ class WritingActivity : AppCompatActivity() {
 
     override fun onPause() {
         publishDraft()
+        saveReadingState()
         saveDraftNow(flush = true)
         super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(KEY_TEXT, b.writingEdit.text?.toString() ?: currentText)
+        if (readingKey.isNotEmpty()) {
+            outState.putString(KEY_READING_ID, readingKey)
+            outState.putString(KEY_READING_STATE, captureReadingState().encode())
+        }
         super.onSaveInstanceState(outState)
     }
 
@@ -332,7 +434,10 @@ class WritingActivity : AppCompatActivity() {
         const val EXTRA_NUMBER = "writing_number"
         const val EXTRA_NIGHT = "writing_night"
         const val EXTRA_FONT_SCALE = "writing_font_scale"
+        const val EXTRA_PAPER_PROFILE = "writing_paper_profile"
         private const val KEY_TEXT = "writing_saved_text"
+        private const val KEY_READING_ID = "writing_reading_id"
+        private const val KEY_READING_STATE = "writing_reading_state"
         private const val DRAFT_DEBOUNCE_MS = 500L
 
         fun intent(
@@ -345,7 +450,8 @@ class WritingActivity : AppCompatActivity() {
             paperConfigJson: String?,
             number: Int,
             night: Boolean,
-            fontScale: Float
+            fontScale: Float,
+            paperProfile: String = ""
         ): Intent = Intent(context, WritingActivity::class.java).apply {
             putExtra(EXTRA_QUESTION_ID, question.id)
             putExtra(EXTRA_RECORD_ID, recordId)
@@ -356,6 +462,7 @@ class WritingActivity : AppCompatActivity() {
             putExtra(EXTRA_NUMBER, number)
             putExtra(EXTRA_NIGHT, night)
             putExtra(EXTRA_FONT_SCALE, fontScale)
+            putExtra(EXTRA_PAPER_PROFILE, paperProfile)
         }
     }
 }

@@ -111,10 +111,14 @@ public static class RecordStore
     public static bool IsServerConfirmed(string source) =>
         source is "server_auto" or "server_confirmed" or "human";
 
+    public static bool IsConfirmedAnswer(RecordAnswerRow row)=>IsServerConfirmed(row.GradingSource)||row.ReviewStatus=="confirmed";
+
     public static void ApplyAnswer(RecordAnswerRow row, JsonElement payload, long now)
     {
-        var preserveServerScore = IsServerConfirmed(row.GradingSource)
-            || row.ReviewStatus == "confirmed";
+        var preserveServerScore = IsConfirmedAnswer(row);
+        var savedQuestionGid=row.QuestionGid;
+        var savedPosition=row.Position;
+        var savedFull=row.Full;
         var savedUserAnswer = row.UserAnswer;
         var savedAnswerState = row.AnswerStateJson;
         var savedEarned = row.Earned;
@@ -131,7 +135,8 @@ public static class RecordStore
         var savedGradedAt = row.GradedAt;
         var savedComment = row.Comment;
 
-        row.QuestionGid = Api.Text(payload, "questionGid", row.QuestionGid);
+        // The caller resolves a stable question identity; a payload cannot change an existing primary key.
+        if(row.QuestionGid.Length==0)row.QuestionGid = Api.Text(payload, "questionGid", row.QuestionGid);
         if (payload.TryGetProperty("position", out _)) row.Position = Api.Int(payload, "position", row.Position);
         row.UserAnswer = Api.Text(payload, "userAnswer", row.UserAnswer);
         if (payload.TryGetProperty("earned", out _)) row.Earned = Api.Number(payload, "earned", row.Earned);
@@ -172,6 +177,9 @@ public static class RecordStore
 
         if (preserveServerScore)
         {
+            row.QuestionGid = savedQuestionGid;
+            row.Position = savedPosition;
+            row.Full = savedFull;
             row.UserAnswer = savedUserAnswer;
             row.AnswerStateJson = savedAnswerState;
             row.Earned = savedEarned;

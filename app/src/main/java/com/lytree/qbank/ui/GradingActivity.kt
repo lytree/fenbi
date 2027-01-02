@@ -60,6 +60,7 @@ class GradingActivity : AppCompatActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var recordId = 0L
     private var recordGid = ""
+    private var writingSnapshotCompatible=false
     private var results: List<AnswerResult> = emptyList()
     private var allResults: List<AnswerResult> = emptyList()
     private var index = 0
@@ -132,6 +133,7 @@ class GradingActivity : AppCompatActivity() {
                 return@launch
             }
             recordGid = record.gid
+            writingSnapshotCompatible=record.hasQuestionSnapshot||record.contentFingerprint.isNotBlank()
             modeBankId = withContext(Dispatchers.IO) {
                 if (record.paperId < 0) (-record.paperId).toString() else QBankDb.get(this@GradingActivity)
                     .getPaper(record.paperId, includeDisabled = true)?.setId?.takeIf { it > 0 }?.toString().orEmpty()
@@ -174,6 +176,7 @@ class GradingActivity : AppCompatActivity() {
             GradingWorkspace.needsReview(r) -> "待人工确认；未确认前总分按暂计显示"
             else -> "参考答案如下，请人工判定"
         }
+        com.lytree.qbank.ui.exam.WritingWordReview.describe(q,r.userAnswer,writingSnapshotCompatible)?.let{b.tvStatus.append("\n"+it)}
         bindMathText(
             plain = b.tvStem,
             rich = b.stemRich,
@@ -183,7 +186,7 @@ class GradingActivity : AppCompatActivity() {
             lineSpacingDp = 4f,
         )
         b.btnViewPrivatePages.visibility = if (r.serverRev > 0 && recordGid.isNotBlank()) View.VISIBLE else View.GONE
-        b.tvMyAnswer.text = r.userAnswer.ifBlank { if (r.serverRev > 0) "（无文字；如有照片，请核对中心原稿）" else "（没有文字作答）" }
+        b.tvMyAnswer.text = (com.lytree.qbank.ui.exam.TranslationSentences.readable(q,r.userAnswer)?:r.userAnswer).ifBlank { if (r.serverRev > 0) "（无文字；如有照片，请核对中心原稿）" else "（没有文字作答）" }
         val reference = buildString {
             if (q.answer.isNotBlank()) append("参考答案：\n").append(q.answer)
             if (q.keywords.isNotBlank()) append("\n评分要点（仅参考）：").append(q.keywords)

@@ -25,7 +25,7 @@ object DisciplineSpecValidator {
         if (o.optInt("version", 1) != 1) throw IllegalArgumentException("responseSpec.version 仅支持 1")
         val kind = o.optString("kind").ifBlank { o.optString("type") }
         val allowed = setOf(
-            "text", "number", "blanks", "longText", "handwriting",
+            "text", "number", "blanks", "longText", "handwriting", "subjective",
             "match", "order", "single", "multi", "judge"
         )
         if (kind !in allowed) throw IllegalArgumentException("responseSpec.kind 非法：$kind")
@@ -36,6 +36,7 @@ object DisciplineSpecValidator {
             }
             if (!validTask) throw IllegalArgumentException("taskKind 非法：$taskRaw")
         }
+        if(o.has("translationSentences")&&(o.opt("version")!=1||kind!="longText"||o.optString("taskKind")!="translation"||o.optBoolean("gridPaper")||ResponseSpec.parseTranslationItems(o)==null))throw IllegalArgumentException("translationSentences 无效")
         if (o.has("inputModes")) {
             val modes = o.optJSONArray("inputModes")
                 ?: throw IllegalArgumentException("inputModes 必须是数组")
@@ -53,6 +54,29 @@ object DisciplineSpecValidator {
             )
         ) {
             throw IllegalArgumentException("charCount 非法：$charCount")
+        }
+        if (o.has("hardMax") && o.opt("hardMax") !is Boolean) {
+            throw IllegalArgumentException("hardMax 必须是布尔值")
+        }
+        if (o.has("countUnit")) {
+            val unit = o.optString("countUnit")
+            if (unit != ResponseSpec.COUNT_UNIT_CHARS && unit != ResponseSpec.COUNT_UNIT_WORDS) {
+                throw IllegalArgumentException("countUnit 非法：$unit")
+            }
+        }
+        if (o.has("gridPaper") && o.opt("gridPaper") !is Boolean) {
+            throw IllegalArgumentException("gridPaper 必须是布尔值")
+        }
+        if(o.has("poemInline")&&com.lytree.qbank.data.model.PoemInlineSpec.parse(o)==null)throw IllegalArgumentException("poemInline 无效")
+        if(o.has("clozeChoices")&&com.lytree.qbank.data.model.ClozeChoiceSpec.parse(o)==null)throw IllegalArgumentException("clozeChoices 无效")
+        if (o.has("cloze") && o.opt("cloze") !is Boolean) {
+            throw IllegalArgumentException("cloze 必须是布尔值")
+        }
+        if (o.has("gridCols")) {
+            val cols = o.opt("gridCols")
+            if (cols !is Int || cols < ResponseSpec.GRID_COLS_MIN || cols > ResponseSpec.GRID_COLS_MAX) {
+                throw IllegalArgumentException("gridCols 必须是 10–40 的整数")
+            }
         }
         val minChars = o.optInt("minChars", 0)
         val maxChars = o.optInt("maxChars", 0)

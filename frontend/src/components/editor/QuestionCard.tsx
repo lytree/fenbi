@@ -4,18 +4,20 @@ import type { PropType } from 'vue'
 import type { Group, Question } from '../../types'
 import {
   CHOICE, DIFFICULTY_LEVELS, TYPE_LABEL, TYPE_SHORT, addOption, addQuestion, adoptPreviousMaterial,
-  isSelected, toggleSelected, ansSet, ansValues, currentQuestions,
+  isSelected, toggleSelected, ansSet, ansValues, legacyJudgeChoice, legacyJudgeWarning, currentQuestions,
   isExpanded, localIssues, markDirty, state,
   removeOption, setQuestionType, toggleAnswer,
   toggleExpand, ungroupMaterial, updateQuestion,
 } from '../../store'
 import { askText, askConfirm } from '../../store'
+import { editorDisplayType } from '../../features/editor/paper-store'
 import { grow, growAll } from '../../shared/core/util'
 import { plain } from '../../shared/render/markdown'
 import QTextField from '../common/QTextField'
 import { LEVEL1_NAMES, LEVEL_NONE, level1Of, level2NamesOf, level2Of } from '../../shared/domain/xingce'
 import LessonEditor from '../lesson/LessonEditor'
 import SpecEditor from './SpecEditor'
+import MaterialEvidenceEditor from './MaterialEvidenceEditor'
 import { hasScoringBasis, scoringBasisLabel } from '../../shared/domain/spec'
 
 /**
@@ -84,12 +86,15 @@ export default defineComponent({
       const hasError = issues.some((i) => i.level === 'error')
       const hasWarn = !hasError && issues.length > 0
       const optCount = q.options.filter((o) => o.text.trim()).length
+      const legacyChoice = legacyJudgeChoice(q)
+      const usesChoices = CHOICE.includes(q.type) || legacyChoice
+      const legacyWarning = legacyJudgeWarning(q)
       const answers = ansSet(q)
       const group = props.group
       const hasImage = /!\[.*?\]\(/.test(`${q.material}${q.stem}${q.options.map((o) => o.text).join('')}`)
 
       const typeOptions = (Object.keys(TYPE_LABEL) as (keyof typeof TYPE_LABEL)[]).map((t) => (
-        <option value={t} selected={q.type === t}>{TYPE_LABEL[t]}</option>
+        <option value={t} selected={editorDisplayType(q.type) === t}>{TYPE_LABEL[t]}</option>
       ))
       // 行测题型两级：一级取科目（行测·资料分析 → 资料分析），二级取知识点
       const lv1 = level1Of(q)
@@ -129,7 +134,7 @@ export default defineComponent({
                   <span class={['qtype', 'lv2', !lv2 && 'none']}>{lv2 || LEVEL_NONE}</span>
                 </>
               )
-              : <span class={['qtype', q.type]}>{TYPE_SHORT[q.type]}</span>}
+              : <span class={['qtype', q.type]}>{TYPE_SHORT[editorDisplayType(q.type)]}</span>}
             <div class="qsum">
               <div class="stem-preview">
                 {q.stem.trim() ? plain(q.stem, 120) : <span class="ph">（题干还没写）</span>}
@@ -139,7 +144,7 @@ export default defineComponent({
                   ? <span class="ans">答案 {q.answer}</span>
                   : <span class={["ans", hasScoringBasis(q) ? "" : "empty"]}>{hasScoringBasis(q) ? scoringBasisLabel(q) : "待补答案"}</span>}
                 {optCount ? <span>{optCount} 选项</span> : null}
-                {hasTypeTree ? <span class="chip">{TYPE_SHORT[q.type]}</span> : null}
+                {hasTypeTree ? <span class="chip">{TYPE_SHORT[editorDisplayType(q.type)]}</span> : null}
                 {diff ? <span class={['chip', 'diff', `d${diff.value}`]}>{diff.label}</span> : null}
                 {!hasTypeTree && q.knowledge.trim()
                   ? <span class="chip" title={q.knowledge.trim()}>{q.knowledge.trim()}</span>
@@ -238,7 +243,7 @@ export default defineComponent({
                   </div>
                 </div>
 
-                {CHOICE.includes(q.type)?<><div class="opts-head">
+                {usesChoices?<><div class="opts-head">
                   <span class="lbl">选项</span>
                   <button
                     class={['opt-layout', q.optionLayout === '2x2' && 'on']}
@@ -278,13 +283,13 @@ export default defineComponent({
                     </div>
                   ))}
                 </div>
-                {q.options.length < 8
+                {!legacyChoice && q.options.length < 8
                   ? <button class="opt-add" data-field="add-option" onClick={() => addOption(q)}>＋ 加一个选项</button>
                   : null}</>:q.options.some(o=>o.text.trim())?<details class="more wb-retained-options"><summary>原选项已保留（当前题型不使用选择项）</summary>{q.options.filter(o=>o.text.trim()).map(o=><p key={o.key}>{o.key}. {o.text}</p>)}</details>:null}
 
                 <div class="ansrow">
                   <span class="lbl">答案</span>
-                  {CHOICE.includes(q.type)
+                  {usesChoices
                     ? ansValues(q).map((v) => (
                       <button
                         class={['ans-chip', answers.includes(v) && 'on']}
@@ -323,12 +328,13 @@ export default defineComponent({
                   {q.type === 'multi' || q.type === 'uncertain'
                     ? <span class="mini-hint">可多选，入库是 A,C</span>
                     : null}
-                  {q.type === 'truefalse'
+                  {editorDisplayType(q.type) === 'truefalse'
                     ? <span class="mini-hint">入库是 正确 / 错误</span>
                     : null}
                   {q.type === 'match' || q.type === 'order'
                     ? <span class="mini-hint">不使用 A/B/C 选项；结构化条目与答案由 JSON 规格维护</span>
                     : null}
+                  {legacyWarning && <span class="mini-hint" role="status">{legacyWarning}</span>}
                   {q.answer
                     ? <button class="ans-clear" onClick={() => updateQuestion(q, 'answer', '')}>清空</button>
                     : null}
@@ -363,6 +369,7 @@ export default defineComponent({
                 </details>
 
                 <SpecEditor question={q} />
+                <MaterialEvidenceEditor question={q} />
 
                 <div class="qfoot">
                   <button class="ghost sm" onClick={() => addQuestion(props.index)}>在下方插入一题</button>

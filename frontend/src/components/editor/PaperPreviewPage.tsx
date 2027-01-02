@@ -21,7 +21,13 @@ export default defineComponent({
     const publishedHref = computed(() => {
       const setId = state.paper?.id
       const sheetId = sheet.value?.id
-      return setId && setId > 0 && sheetId && sheetId > 0 && sheet.value?.serverGid
+      const gid = sheet.value?.serverGid
+      const publication = state.paper?.publishBase?.papers.filter(p => p.gid === gid) ?? []
+      // Drafts and unknown publication state have no formal published version to advertise.
+      // A published locked paper remains available to its editor; learner visibility is server-owned.
+      const isPublished = publication.length === 1 &&
+        (publication[0].publication === 'locked' || publication[0].publication === 'download')
+      return setId && setId > 0 && sheetId && sheetId > 0 && gid && isPublished
         ? fullUrl('preview', { setId, sheetId }) : ''
     })
     onMounted(() => {

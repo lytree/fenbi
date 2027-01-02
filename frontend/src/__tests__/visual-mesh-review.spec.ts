@@ -16,6 +16,11 @@ describe('read only reviewed mesh',()=>{
   expect(visualMeshQuestionFingerprint({...q,type:'judge'})).toEqual(visualMeshQuestionFingerprint({...q,type:'truefalse'}))
   expect(visualMeshQuestionFingerprint({...q,type:'subjective',options:[]})).toEqual(sha256Hex('type=SUBJECTIVE\nstem=题干\nmaterial=\nanswer=A\nanalysis=解析\nkeywords=\nresponse=\ngrading=\n'))
   expect(visualMeshQuestionFingerprint({...q,type:'unknown'})).toBeNull()
+  const decoded={...q,responseJson:{},gradingJson:{}} as Parameters<typeof visualMeshQuestionFingerprint>[0]
+  const encoded={...q,responseJson:'{}',gradingJson:'{}'} as Parameters<typeof visualMeshQuestionFingerprint>[0]
+  expect(visualMeshQuestionFingerprint(decoded)).toEqual(visualMeshQuestionFingerprint(encoded))
+  expect(visualMeshQuestionFingerprint({...encoded,responseJson:'{ }'})).not.toEqual(visualMeshQuestionFingerprint(decoded))
+  expect(visualMeshQuestionFingerprint({...decoded,gradingJson:{changed:true}} as Parameters<typeof visualMeshQuestionFingerprint>[0])).not.toEqual(visualMeshQuestionFingerprint(decoded))
  })
 
  it('accepts only reviewed exact source and mesh hash',async()=>{

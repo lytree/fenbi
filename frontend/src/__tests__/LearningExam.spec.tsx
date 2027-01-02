@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import LearningExam from '../components/learning/LearningExam'
-import { closeExam, exam, responseOf, setAutoNext, autoNext, startExam } from '../features/exam/exam'
-import { blankQuestion } from '../store'
+import { closeExam, exam, isComplete, responseOf, setAutoNext, autoNext, startExam } from '../features/exam/exam'
+import { blankQuestion, state } from '../store'
+import { closeModal, ui } from '../features/editor/paper-store'
+import { startLearningExam } from '../features/learning/learning-session'
 import type { Question } from '../types'
 import { probeQuestionMotion } from './question-motion-probe'
 
@@ -60,6 +62,27 @@ describe('LearningExam 常驻导航与答题卡', () => {
     return wrapper
   }
 
+
+  it.each(['judge', 'truefalse'])('renders %s with real check/cross options and grades only the clicked immediate response', async (type) => {
+    closeExam(false)
+    const q = blankQuestion('truefalse')
+    ;(q as unknown as { type: string }).type = type
+    q._uid = 901
+    q.stem = 'judge synthetic'
+    q.options = [{ key: 'A', text: '正确' }, { key: 'B', text: '错误' }]
+    q.answer = 'A'
+    q.score = 2
+    startExam([q], 'judge immediate', { preset: 'paper_practice', overrides: { feedback: 'immediate', showAnalysis: 'immediate' } })
+    const w = await mountExam()
+    expect(w.get('.le-q-type').text()).toBe('判断题')
+    expect(w.findAll('.le-option-key').map(o=>o.text())).toEqual(['✓','✗'])
+    expect(exam.confirmed[q._uid]).toBeUndefined()
+    await w.findAll('.le-option')[0].trigger('click')
+    expect(exam.confirmedResults[q._uid]).toMatchObject({ correct: true, earned: 2 })
+    expect(exam.questions[0].type).toBe(type)
+    expect(exam.confirmedResults[q._uid]?.question.type).toBe(type)
+  })
+
   it('主观题在输入区前显示字数要求，输入后单独更新计数', async () => {
     closeExam(false)
     const q = blankQuestion('subjective')
@@ -72,6 +95,178 @@ describe('LearningExam 常驻导航与答题卡', () => {
     expect(field.attributes('aria-label')).toContain('最多 450 字')
     await field.setValue('走访社区')
     expect(w.get('.le-count').text()).toBe('4 字')
+  })
+
+  it('学习端开考从当前卷 configJson 读取字数口径与工具开关', () => {
+    closeExam(false)
+    state.sheet = 0
+    state.paper = {
+      id: 1,
+      name: '数学卷',
+      sheets: [{
+        id: 2, name: '卷一', profile: 'MATH',
+        configJson: '{"charCount":"excluding_punctuation","hardMax":true,"calculator":true,"scratch":true,"materialLayout":"split"}',
+        questions: [],
+      }],
+    }
+    try {
+      startLearningExam([question(9)], '配置测试', { preset: 'paper_exam' })
+      expect(exam.paperTextConfig).toEqual({ charCount: 'excluding_punctuation', hardMax: true, countUnit: 'chars' })
+      expect(exam.paperTools).toEqual({ calculator: true, scratch: true, materialLayout: 'split' })
+      expect(exam.paperProfile).toBe('MATH')
+    } finally {
+      state.paper = null
+    }
+  })
+
+  it('草稿纸与计算器按卷配置门控，开启后可保存草稿并本地演算', async () => {
+    closeExam(false)
+    const q = blankQuestion('subjective')
+    q.stem = '计算并写出步骤'
+    q.subject = '数学'
+    q.responseSpec = { version: 1, kind: 'longText', taskKind: 'calculation' }
+    startExam([q], '数学测试', { preset: 'paper_exam' })
+    const w = await mountExam()
+    expect(w.find('.le-scratch-toggle').exists()).toBe(false)
+    expect(w.find('.le-calc-toggle').exists()).toBe(false)
+
+    exam.paperTools = { calculator: true, scratch: true, materialLayout: 'auto' }
+    await nextTick()
+    expect(w.find('.le-scratch-toggle').exists()).toBe(true)
+    expect(w.find('.le-calc-toggle').exists()).toBe(true)
+
+    await w.get('.le-scratch-toggle').trigger('click')
+    const scratch = w.get('.le-scratch-input')
+    await scratch.setValue('12+8=20')
+    expect(exam.answers[q._uid].scratch).toBe('12+8=20')
+
+    await w.get('.le-calc-toggle').trigger('click')
+    const expr = w.get('.le-calc-expr')
+    await expr.setValue('(12+8)×3')
+    await w.get('.le-calc-key[aria-label="等于"]').trigger('click')
+    expect(w.get('.le-calc-result').text()).toBe('60')
+    await w.get('.le-calc-close').trigger('click')
+    expect(w.find('.le-calc').exists()).toBe(false)
+  })
+
+  it('多空填空提供上一空/下一空按钮并切换焦点，边界禁用', async () => {
+    closeExam(false)
+    const q = blankQuestion('fill')
+    q.stem = '补写诗文名句'
+    q.answer = '甲||乙||丙'
+    q.responseSpec = { version: 1, kind: 'blanks', expectedCount: 3, blankIds: ['b1', 'b2', 'b3'] }
+    startExam([q], '多空测试', { preset: 'paper_exam' })
+    const w = await mountExam()
+    const prev = w.get('.le-blank-prev')
+    const next = w.get('.le-blank-next')
+    const inputs = w.findAll('.le-blank input')
+    expect(inputs).toHaveLength(3)
+    expect(prev.attributes('disabled')).toBeDefined()
+    await inputs[0].trigger('focus')
+    await next.trigger('click')
+    expect(document.activeElement).toBe(inputs[1].element)
+    expect((prev.element as HTMLButtonElement).disabled).toBe(false)
+    await prev.trigger('click')
+    expect(document.activeElement).toBe(inputs[0].element)
+    await inputs[2].trigger('focus')
+    expect(next.attributes('disabled')).toBeDefined()
+  })
+
+  it('长文按学科任务显示提示、不含标点口径与硬上限拦截', async () => {
+    closeExam(false)
+    const q = blankQuestion('subjective')
+    q.stem = '概括材料要点'
+    q.responseSpec = {
+      version: 1, kind: 'longText', taskKind: 'summary',
+      charCount: 'excluding_punctuation', maxChars: 4, hardMax: true,
+    }
+    startExam([q], '写作测试', { preset: 'paper_exam' })
+    const w = await mountExam()
+    expect(w.get('.le-writing-hint').text()).toContain('归纳概括：要点清楚、条理分明')
+    expect(w.get('.le-writing-hint').text()).toContain('不计标点')
+    const field = w.get('.le-writing-limits + textarea')
+    await field.setValue('走访社区。')
+    expect(w.get('.le-count').text()).toBe('4 字')
+    expect(w.get('.le-count-basis').text()).toBe('不含标点')
+    await field.setValue('走访社区。呀')
+    expect((field.element as HTMLTextAreaElement).value).toBe('走访社区。')
+    expect(w.get('.le-count').text()).toBe('4 字')
+  })
+
+  it('英语多空输入关闭自动纠错，显示判分口径并支持回车下一空', async () => {
+    closeExam(false)
+    const q = blankQuestion('fill')
+    q.subject = '英语'
+    q.answer = 'went||has been'
+    q.responseSpec = {
+      version: 1, kind: 'blanks', expectedCount: 2, caseSensitive: true, ignorePunctuation: false,
+    }
+    startExam([q], '英语填空', { preset: 'paper_exam' })
+    const w = await mountExam()
+    const inputs = w.findAll('.le-blank input')
+    expect(inputs).toHaveLength(2)
+    expect(inputs[0].attributes('lang')).toBe('en')
+    expect(inputs[0].attributes('autocapitalize')).toBe('off')
+    expect(inputs[0].attributes('autocorrect')).toBe('off')
+    expect(inputs[0].attributes('spellcheck')).toBe('false')
+    expect(inputs[0].attributes('placeholder')).toBe('输入英文答案')
+    expect(w.get('.le-input-hint').text()).toBe('判分：区分大小写 · 标点参与比较')
+    await inputs[0].trigger('focus')
+    await inputs[0].trigger('keydown', { key: 'Enter' })
+    expect(document.activeElement).toBe(inputs[1].element)
+  })
+
+  it('英语写作按词计数，显示词数要求与按英文词数口径', async () => {
+    closeExam(false)
+    const q = blankQuestion('subjective')
+    q.subject = '英语'
+    q.stem = 'Write a short essay'
+    q.responseSpec = {
+      version: 1, kind: 'longText', taskKind: 'essay', countUnit: 'words',
+      minChars: 80, maxChars: 120, recommendedChars: 100,
+    }
+    startExam([q], '英语写作', { preset: 'paper_exam' })
+    const w = await mountExam()
+    expect(w.get('.le-writing-limits').text()).toBe('至少 80 词 · 最多 120 词 · 建议 100 词')
+    const field = w.get('.le-writing-limits + textarea')
+    expect(field.attributes('lang')).toBe('en')
+    expect(field.attributes('autocapitalize')).toBe('off')
+    expect(field.attributes('spellcheck')).toBe('false')
+    expect(field.attributes('placeholder')).toContain('英文答案')
+    await field.setValue('Hello world, this is a test.')
+    expect(w.get('.le-count').text()).toBe('6 词')
+    expect(w.get('.le-count-basis').text()).toBe('按英文词数')
+    expect(w.get('.le-writing-warning').text()).toContain('距最低词数还差 74 词')
+  })
+
+  it('作文格纸按每行格数渲染，支持段首缩进与切换普通输入', async () => {
+    closeExam(false)
+    const q = blankQuestion('subjective')
+    q.subject = '语文'
+    q.stem = '以“坚持”为题写一篇作文'
+    q.responseSpec = {
+      version: 1, kind: 'longText', taskKind: 'essay', minChars: 800, maxChars: 1000,
+      gridPaper: true, gridCols: 25,
+    }
+    startExam([q], '作文格纸测试', { preset: 'paper_exam' })
+    const w = await mountExam()
+    expect(w.get('.grid-paper-title').text()).toContain('每行 25 格')
+    const area = w.get('.grid-paper-input')
+    expect(area.attributes('style')).toContain('--grid-cols: 25')
+    expect(w.get('.grid-paper-meta').text()).toContain('已占 0 行')
+    await area.setValue('第一段')
+    expect(w.get('.grid-paper-meta').text()).toContain('已占 1 行')
+    const el = area.element as HTMLTextAreaElement
+    el.setSelectionRange(0, 0)
+    await w.get('.grid-paper-indent').trigger('click')
+    await nextTick()
+    expect(responseOf(q).text).toBe('　　第一段')
+    expect(w.get('.le-count').text()).toBe('3 字')
+    await w.get('.grid-paper-toggle').trigger('click')
+    expect(w.find('.grid-paper-input').exists()).toBe(false)
+    expect(w.find('textarea.le-textarea').exists()).toBe(true)
+    await w.get('.grid-paper-toggle').trigger('click')
+    expect(w.find('.grid-paper-input').exists()).toBe(true)
   })
 
   it('显式单题前后切换有方向动效；同题、初次加载和被动选中不触发', async () => {
@@ -252,6 +447,28 @@ describe('LearningExam 常驻导航与答题卡', () => {
     expect(document.activeElement).toBe(materialButton.element)
   })
 
+  it('英语阅读弹出原文返回本题位置，换题和作答互不覆盖', async () => {
+    closeExam(false)
+    const first = question(41, 'A shared English passage.'), second = question(42, first.material)
+    first.subject = '英语'; second.subject = 'English'
+    startExam([first, second], '阅读恢复', { preset: 'paper_exam' })
+    const w = await mountExam()
+    responseOf(first).text = 'B'
+    const open = async () => {
+      await w.get('.le-mobile-material').trigger('click'); await nextTick()
+      return document.querySelector<HTMLElement>('.le-material-dialog .le-material-body')!
+    }
+    const close = async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await nextTick() }
+    const body = await open(); expect(body).toBeTruthy(); body.scrollTop = 820; await close()
+    expect((await open()).scrollTop).toBe(820); await close()
+    await w.get('.le-footer-next').trigger('click'); expect(exam.position).toBe(1)
+    const other = await open(); expect(other.scrollTop).toBe(0); other.scrollTop = 160; await close()
+    await w.get('.le-footer-prev').trigger('click'); expect(exam.position).toBe(0)
+    expect((await open()).scrollTop).toBe(820); await close()
+    expect(responseOf(first).text).toBe('B'); expect(responseOf(second).text).toBe('')
+    expect(exam.submitted).toBe(false)
+  })
+
   it('Alt+方向键翻题且不会在答题卡弹层后误翻', async () => {
     const w = await mountExam()
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }))
@@ -300,17 +517,60 @@ describe('LearningExam 常驻导航与答题卡', () => {
     order.responseJson={fragments:[{id:'a',text:'甲'},{id:'b',text:'乙'}]}
     startExam([order],'排序测试',{preset:'paper_exam'})
     const w=await mountExam()
-    expect(w.findAll('.le-order-row')).toHaveLength(2)
+    expect(w.findAll('.order-answer-row')).toHaveLength(0)
+    expect(w.findAll('.order-available-button')).toHaveLength(2)
     expect(responseOf(order).order).toEqual([])
     expect(w.get('.le-dock-open').attributes('aria-label')).toContain('已答 0 题')
-    await w.get('.le-use-order').trigger('click')
+    await w.findAll('.order-available-button')[0].trigger('click')
+    await w.findAll('.order-available-button')[0].trigger('click')
     expect(responseOf(order).order).toEqual(['a','b'])
     expect(w.get('.le-dock-open').attributes('aria-label')).toContain('已答 1 题')
-    await w.get('.le-reset-order').trigger('click')
+    await w.get('.order-clear').trigger('click')
     expect(responseOf(order).order).toEqual([])
-    await w.get('[aria-label="下移第 1 项"]').trigger('click')
+    await w.findAll('.order-available-button')[0].trigger('click')
+    await w.findAll('.order-available-button')[0].trigger('click')
+    await w.findAll('.order-answer-actions button')[1].trigger('click')
     expect(responseOf(order).order).toEqual(['b','a'])
     expect(w.get('.le-dock-open').attributes('aria-label')).toContain('已答 1 题')
+  })
+
+  it('必填单位时提示填写但不显示标准单位', async () => {
+    closeExam(false)
+    const fill = blankQuestion('fill')
+    fill.answer = '12 cm'
+    fill.responseSpec = { kind: 'number', number: { unit: 'cm', unitRequired: true } }
+    startExam([fill], '计算', { preset: 'paper_exam' })
+    const w = await mountExam()
+    const hint = w.get('.le-input').attributes('placeholder')
+    expect(w.get('.le-input').attributes('inputmode')).toBe('text')
+    expect(hint).toContain('单位必填')
+    expect(hint).not.toContain('cm')
+  })
+
+  it('即时练习完形仅全部填满算完成，漏空时提醒，交卷前始终可修改', async () => {
+    closeExam(false)
+    const fill = blankQuestion('fill')
+    fill.answer = 'A||B||C'
+    fill.responseSpec = { kind: 'blanks', expectedCount: 3, cloze: true }
+    startExam([fill], '完形', { preset: 'paper_practice', overrides: { feedback: 'immediate' } })
+    const w = await mountExam()
+    const inputs = w.findAll('.le-input')
+    await inputs[0].setValue('A')
+    expect(w.get('.le-dock-open').attributes('aria-label')).toContain('已答 0 题')
+    expect(w.text()).toContain('部分完成')
+    expect(w.find('.le-confirm').exists()).toBe(false)
+    await w.get('.le-submit').trigger('click')
+    expect(ui.modal?.title).toContain('完形填空还差 2 空')
+    closeModal(false)
+    await flushPromises()
+    expect(exam.submitted).toBe(false)
+    expect(responseOf(fill).blanks[0]).toBe('A')
+    await inputs[1].setValue('B')
+    await inputs[2].setValue('X')
+    expect(w.get('.le-dock-open').attributes('aria-label')).toContain('已答 1 题')
+    expect(w.find('.le-result').exists()).toBe(false)
+    await inputs[2].setValue('C')
+    expect(responseOf(fill).blanks).toEqual(['A', 'B', 'C'])
   })
 
   it('多空填空清空所有输入后重新成为未答，保留空格索引', async () => {
@@ -330,4 +590,24 @@ describe('LearningExam 常驻导航与答题卡', () => {
     expect(w.get('.le-dock-open').attributes('aria-label')).toContain('已答 0 题')
   })
 
+  it('作者显式配置的选择型完形作答仍算完成', () => {
+    closeExam(false)
+    const q = question(12)
+    q.responseSpec = { kind: 'choice', cloze: true }
+    startExam([q], '选择型完形', { preset: 'paper_exam' })
+    const r = responseOf(q)
+    expect(isComplete(q, r)).toBe(false)
+    r.text = 'A'
+    expect(isComplete(q, r)).toBe(true)
+  })
+
+  it('学习端普通配对用公开项目名称显示占用并可改配和解除，不影响其他作答',async()=>{
+    closeExam(false);const q=blankQuestion('match');q._uid=632;q.id=632;q.answer='a=right2；b=right1';q.responseJson={kind:'match',lefts:[{id:'a',text:'甲项'},{id:'b',text:'乙项'}],rights:[{id:'right1',text:'释义一'},{id:'right2',text:'释义二'}]}
+    const other=question(633);startExam([q,other],'普通配对',{preset:'paper_exam'});const w=await mountExam();responseOf(other).text='B'
+    const left=()=>w.findAll('.le-match-col')[0].findAll('button'),right=()=>w.findAll('.le-match-col')[1].findAll('button')
+    await left()[0].trigger('click');await right()[0].trigger('click');expect(left()[0].text()).toContain('释义一');expect(left()[0].text()).not.toContain('right1');expect(right()[0].text()).toContain('已用于 甲项');expect(right()[0].attributes('disabled')).toBeUndefined()
+    await left()[1].trigger('click');await right()[0].trigger('click');expect(responseOf(q).pairs).toEqual({b:'right1'});expect(right()[0].text()).toContain('已用于 乙项')
+    await left()[1].trigger('click');await w.get('.le-unpair').trigger('click');expect(responseOf(q).pairs).toEqual({});expect(responseOf(other).text).toBe('B')
+    await left()[0].trigger('click');await right()[1].trigger('click');await w.get('.le-clear-pairs').trigger('click');expect(responseOf(q).pairs).toEqual({});expect(exam.submitted).toBe(false)
+  })
 })

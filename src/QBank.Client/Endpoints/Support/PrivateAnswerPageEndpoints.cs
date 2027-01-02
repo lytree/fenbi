@@ -21,7 +21,7 @@ public static class PrivateAnswerPageEndpoints
         });
         app.MapGet(Route, async(HttpRequest request,QBankDbContext db,string recordGid,string questionGid)=>
         {
-            var (owner,error)=await Authorize(request,db);
+            var (owner,error)=await Authorize(request,db,recordGid);
             if(error is not null)return error;
             try{return Results.Json(await PrivateAnswerPages.GetManifestAsync(db,owner!,recordGid,questionGid,request.HttpContext.RequestAborted));}
             catch(PrivatePageException e){return Failure(e);}
@@ -29,7 +29,7 @@ public static class PrivateAnswerPageEndpoints
 
         app.MapGet(Route+"/{pageId}", async(HttpRequest request,QBankDbContext db,string recordGid,string questionGid,string pageId)=>
         {
-            var (owner,error)=await Authorize(request,db);
+            var (owner,error)=await Authorize(request,db,recordGid);
             if(error is not null)return error;
             try
             {
@@ -44,7 +44,7 @@ public static class PrivateAnswerPageEndpoints
         app.MapPut(Route+"/{pageId}", async(HttpRequest request,QBankDbContext db,string recordGid,string questionGid,
             string pageId,int baseRev,int order,int expectedPages)=>
         {
-            var (owner,error)=await Authorize(request,db);
+            var (owner,error)=await Authorize(request,db,recordGid);
             if(error is not null)return error;
             var ct=request.HttpContext.RequestAborted;
             try
@@ -64,7 +64,7 @@ public static class PrivateAnswerPageEndpoints
                 await using var tx=await db.Database.BeginTransactionAsync(ct);
                 await StudySync.LockOwnerAsync(db,owner!);
                 var manifest=await PrivateAnswerPages.UploadAsync(db,owner!,recordGid,questionGid,pageId,
-                    baseRev,order,expectedPages,contentType,bytes,Api.Now(),ct);
+                    baseRev,order,expectedPages,contentType,bytes,ReceiptClock(request),ct);
                 await tx.CommitAsync(ct);
                 return Results.Json(manifest);
             }
@@ -75,14 +75,14 @@ public static class PrivateAnswerPageEndpoints
         app.MapDelete(Route+"/{pageId}", async(HttpRequest request,QBankDbContext db,string recordGid,string questionGid,
             string pageId,int baseRev)=>
         {
-            var (owner,error)=await Authorize(request,db);
+            var (owner,error)=await Authorize(request,db,recordGid);
             if(error is not null)return error;
             var ct=request.HttpContext.RequestAborted;
             try
             {
                 await using var tx=await db.Database.BeginTransactionAsync(ct);
                 await StudySync.LockOwnerAsync(db,owner!);
-                var manifest=await PrivateAnswerPages.RemoveAsync(db,owner!,recordGid,questionGid,pageId,baseRev,Api.Now(),ct);
+                var manifest=await PrivateAnswerPages.RemoveAsync(db,owner!,recordGid,questionGid,pageId,baseRev,ReceiptClock(request),ct);
                 await tx.CommitAsync(ct);
                 return Results.Json(manifest);
             }
@@ -92,7 +92,7 @@ public static class PrivateAnswerPageEndpoints
 
         app.MapPut(Route+"/order", async(HttpRequest request,QBankDbContext db,string recordGid,string questionGid)=>
         {
-            var (owner,error)=await Authorize(request,db);
+            var (owner,error)=await Authorize(request,db,recordGid);
             if(error is not null)return error;
             var body=await Api.ReadJson(request,64*1024);
             if(body is not {ValueKind:JsonValueKind.Object} node)
@@ -112,7 +112,7 @@ public static class PrivateAnswerPageEndpoints
                 await using var tx=await db.Database.BeginTransactionAsync(ct);
                 await StudySync.LockOwnerAsync(db,owner!);
                 var manifest=await PrivateAnswerPages.OrderAsync(db,owner!,recordGid,questionGid,
-                    Api.Int(node,"baseRev",-1),Api.Int(node,"expectedPages",-1),placements,Api.Now(),ct);
+                    Api.Int(node,"baseRev",-1),Api.Int(node,"expectedPages",-1),placements,ReceiptClock(request),ct);
                 await tx.CommitAsync(ct);
                 return Results.Json(manifest);
             }
@@ -122,13 +122,14 @@ public static class PrivateAnswerPageEndpoints
         return app;
     }
 
-    private static async Task<(string? Owner,IResult? Error)> Authorize(HttpRequest request,QBankDbContext db)
+    private static async Task<(string? Owner,IResult? Error)> Authorize(HttpRequest request,QBankDbContext db,string recordGid)
     {
         request.HttpContext.Response.Headers.CacheControl="private, no-store";
         request.HttpContext.Response.Headers["X-Content-Type-Options"]="nosniff";
         var account=await Api.Auth(request,db,Api.Now());
         if(account is null)return(null,Api.Unauthorized());
-        if(!Enabled(request))
+        // Only an already-created, owner-bound math attempt survives admission rollback; normal private pages remain off.
+        if(!Enabled(request)&&!await MathTimedReceipt.IsManagedAsync(db,account.Id,recordGid))
             return(null,Api.Error(503,"FEATURE_DISABLED","私有图片作答尚未开放"));
         return(account.Id,null);
     }
@@ -150,6 +151,7 @@ public static class PrivateAnswerPageEndpoints
         }
         return buffer.ToArray();
     }
+    private static long ReceiptClock(HttpRequest request)=>(request.HttpContext.RequestServices.GetService<TimeProvider>()??TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds();
     private static IResult Failure(PrivatePageException error)=>Api.Error(error.Status,error.Code,error.Message);
     private static IResult Conflict()=>Api.Error(409,"PRIVATE_PAGES_CONFLICT","原稿版本已变动，请刷新后确认");
 }

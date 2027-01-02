@@ -2,7 +2,7 @@
 
 个人题库编辑、Android 与 Web/桌面学习、同账号记录同步和备份迁移；不包含教师、班级、学生账号业务。
 
-[分支维护](docs/34-分支与模块维护.md) · [代码结构](docs/07-代码结构.md)
+当前 V1.X 收尾版本 **[v1.15.0（正式下载）](https://github.com/lytree/fenbi/releases/tag/v1.15.0)**；2027-01-02 已停止后续迭代与持续监听。功能验收、部署边界、未实施清单及历史证据统一见 [维护交接](docs/00-v1x-handoff.md)；恢复开发须另行确认。
 
 [快速开始](docs/01-快速开始.md) · [示例试卷](assets/samples/行测基础示例.xlsx) · [试卷模板](assets/templates/试卷模板.xlsx) · [文档索引](docs/README.md) · [更新记录](CHANGELOG.md)
 
@@ -83,7 +83,7 @@ powershell -ExecutionPolicy Bypass -File src/QBank.Desktop/build.ps1
 
 桌面工程是多目标：Windows 用 WebView2，Linux 用 GTK4 + WebKitGTK 6.0，macOS 用 AppKit + WKWebView
 （`net10.0-macos` 只能在 macOS 主机编译）。发版时 CI 只产出 `win-x64` 自包含桌面端包，
-Linux / macOS 桌面端仅在 `ci.yml` 里做编译校验、不再发布。
+Linux x64 仅在 CI 验证，不产出正式 Release 包；macOS 保留工程目标，但当前 CI matrix 已暂停 macOS runner，不宣称真实编译或安装通过。
 
 ### 桌面管理端（Avalonia）
 
@@ -103,7 +103,7 @@ powershell -ExecutionPolicy Bypass -File src/QBank.Admin/build.ps1 -SelfContaine
 
 ## 开发与使用文档
 
-- [代码结构](docs/07-代码结构.md) · [前端开发](frontend/README.md) · [共享学习端](docs/24-共享学习端.md)
+- [分支维护](docs/34-分支与模块维护.md) · [代码结构](docs/07-代码结构.md) · [前端开发](frontend/README.md) · [共享学习端](docs/24-共享学习端.md)
 - [试卷格式](docs/02-试卷格式规范.md) · [备份与恢复](docs/10-备份与恢复.md) · [背诵](docs/11-背诵.md) · [基础计算](docs/18-基础计算练习复刻设计.md)
 - [全部文档与设计记录](docs/README.md)
 - Windows PPT 放映助手：[当前使用指南 · Web 下载 / Office 独立放映 / 本场批注](docs/57-Windows独立放映批注会话.md)（仅 Windows x64 轻量包）。

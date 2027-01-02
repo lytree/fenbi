@@ -18,10 +18,29 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
+    <TextView
+        android:id="@+id/tvNumericReview"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/fb_space_8"
+        android:paddingStart="@dimen/fb_space_12"
+        android:paddingEnd="@dimen/fb_space_12"
+        android:textColor="@color/fb_text_hint"
+        android:textSize="@dimen/fb_text_analysis"
+        android:visibility="gone" />
+
     <include
         android:id="@+id/analysis"
         layout="@layout/view_fb_analysis_card"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/fb_space_12" />
+    <Button
+        android:id="@+id/btnMaterialEvidence"
+        style="@style/FbGhostButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="@dimen/fb_btn_h"
+        android:text="@string/material_evidence_locate"
+        android:visibility="gone" />
 </LinearLayout>

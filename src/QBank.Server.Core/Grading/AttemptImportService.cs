@@ -31,6 +31,7 @@ public sealed record AttemptPreview(
 /// <summary>作答包匹配与写入。预览不写正式记录；确认使用 submissionId 幂等。</summary>
 public static class AttemptImportService
 {
+    public const string HistoryLocked="已完成答卷不可替换为另一份作答包；重做请使用新的 recordGid";
     public static async Task<(AttemptPreview? Preview, List<AttemptPackageIssue> Issues)> PreviewAsync(
         QBankDbContext db, string accountId, AttemptPackage package, CancellationToken ct = default)
     {
@@ -81,6 +82,10 @@ public static class AttemptImportService
         if (existing is not null && existing.SubmissionId == package.SubmissionId && existing.Status == "done")
             issues.Add(new("ALREADY_SUBMITTED", "这个作答包已经提交；重复确认会返回原记录"));
 
+        if(existing is not null&&existing.SubmissionId!=package.SubmissionId&&
+            (existing.Status=="done"||await MathTimedReceipt.IsManagedAsync(db,accountId,existing.Gid)||await EssayAttemptClock.IsManagedAsync(db,accountId,existing.Gid)))
+            issues.Add(new("ATTEMPT_HISTORY_LOCKED",HistoryLocked));
+
         var preview = new AttemptPreview(
             package.SubmissionId, package.RecordGid, paper.Gid, paper.Name, package.Status,
             existing is not null, existing?.Status == "done", matches,
@@ -96,11 +101,15 @@ public static class AttemptImportService
         long now,
         CancellationToken ct = default)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await StudySync.LockOwnerAsync(db,account.Id);
         var existing = await db.Records.FirstOrDefaultAsync(r =>
             r.AccountId == account.Id && r.SubmissionId == package.SubmissionId, ct);
         if (existing is not null) return (existing, null);
         existing = await db.Records.FirstOrDefaultAsync(r =>
             r.AccountId == account.Id && r.Gid == package.RecordGid, ct);
+        if(existing is not null&&(existing.Status=="done"||await MathTimedReceipt.IsManagedAsync(db,account.Id,existing.Gid)||await EssayAttemptClock.IsManagedAsync(db,account.Id,existing.Gid)))
+            return (null,HistoryLocked);
         if (existing is not null && existing.SubmissionId.Length > 0
             && existing.SubmissionId != package.SubmissionId && package.Status == "done")
             return (null, "该 recordGid 已有另一份正式提交；重做请使用新的 recordGid");
@@ -117,7 +126,6 @@ public static class AttemptImportService
             if (owned != mediaIds.Count) return (null, "答案包含不属于当前账号或不存在的媒体附件");
         }
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
         try
         {
             var record = existing ?? new RecordRow { Gid = package.RecordGid, AccountId = account.Id };

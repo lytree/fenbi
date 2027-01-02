@@ -91,6 +91,9 @@ class QuestionPagerAdapter(
     bindExamEnd: ((ItemQuestionPageBinding, Int) -> Unit)? = null,
     onTextAnswerChanged: ((Question) -> Unit)? = null,
     onStructuredAnswerChanged: ((Question, Any, String) -> Unit)? = null,
+    structuredLocked:(()->Boolean)?=null,
+    gapScratchProvider:((Question)->com.lytree.qbank.engine.SevenGapScratch?)?=null,
+    onGapScratch:((Question,com.lytree.qbank.engine.SevenGapScratch)->Unit)?=null,
     /** 材料卡右上角「弹出材料」 */
     onMaterialExpand: ((Question) -> Unit)? = null,
     /** 当前题的结构化草稿；未传时从 answers 旧摘要恢复。 */
@@ -216,6 +219,7 @@ class QuestionPagerAdapter(
         bindExamEnd = bindExamEnd,
         onTextAnswerChanged = onTextAnswerChanged,
         onStructuredAnswerChanged = onStructuredAnswerChanged,
+        structuredLocked=structuredLocked,gapScratchProvider=gapScratchProvider,onGapScratch=onGapScratch,
         onFullScreenWrite = onFullScreenWrite,
         paperTextConfig = paperTextConfig,
         onMaterialExpand = onMaterialExpand

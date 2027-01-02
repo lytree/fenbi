@@ -91,6 +91,9 @@ object QuestionCardBinder {
         val onTextAnswerChanged: ((Question) -> Unit)? = null,
         /** 配对/排序直接提交结构化 payload，避免再从字符串猜测。 */
         val onStructuredAnswerChanged: ((Question, Any, String) -> Unit)? = null,
+        val structuredLocked:(()->Boolean)?=null,
+        val gapScratchProvider:((Question)->com.lytree.qbank.engine.SevenGapScratch?)?=null,
+        val onGapScratch:((Question,com.lytree.qbank.engine.SevenGapScratch)->Unit)?=null,
         /** 全屏写作；为空时题卡仍显示按钮，但只展开/收起题内编辑区。 */
         val onFullScreenWrite: ((Question, String) -> Unit)? = null,
         /** 卷级字数/硬上限配置；题目 response 中显式字段优先。 */
@@ -426,7 +429,8 @@ object QuestionCardBinder {
             buildFillAnswerInputs(b, q, answers, answerState, fontScale, cb, night, revealNow, readOnly)
         } else if (q.type == QuestionType.MATCH || q.type == QuestionType.ORDER) {
             val structured = StructuredAnswerView(ctx, night, fontScale).apply {
-                onCommit = { payload, summary ->
+                onCommit = commit@{ payload, summary ->
+                    if(readOnly||cb.structuredLocked?.invoke()==true)return@commit
                     answers[q.id] = summary
                     if (cb.onStructuredAnswerChanged != null) {
                         cb.onStructuredAnswerChanged.invoke(q, payload, summary)
@@ -434,7 +438,9 @@ object QuestionCardBinder {
                         cb.onTextAnswerChanged?.invoke(q) ?: cb.onAnswerChanged(q)
                     }
                 }
-                bind(q, answerState, answers[q.id].orEmpty(), readOnly)
+                val locked=readOnly||cb.structuredLocked?.invoke()==true
+                onGapScratch={scratch->if(!locked)cb.onGapScratch?.invoke(q,scratch)}
+                bind(q, answerState, answers[q.id].orEmpty(), locked,if(locked)null else cb.gapScratchProvider?.invoke(q))
             }
             b.optionsBox.addView(structured)
         } else {
@@ -468,6 +474,7 @@ object QuestionCardBinder {
                 snapshotCompatible = snapshotCompatible,
                 fontScale = fontScale,
             )
+            MaterialEvidenceReview.bind(b.answerBlock.btnMaterialEvidence, q, readOnly && notes != null && snapshotCompatible && savedResult != null, night)
             bindSolutionMeta(b, q, night, showSource = true)
             // 已有完整解析、即时判分与分屏统一使用 AnswerBlock；背景与间距在该处重绑时重置。
             // 笔记卡只在解析页出现（调用方传 notes 才有；答题页等传 null = 整卡不画）
@@ -477,6 +484,7 @@ object QuestionCardBinder {
                 b.noteCard.visibility = View.GONE
             }
         } else {
+            MaterialEvidenceReview.bind(b.answerBlock.btnMaterialEvidence, q, false, night)
             AnswerBlock.hide(b.answerBlock)
             b.metaBox.visibility = View.GONE
             b.noteCard.visibility = View.GONE
@@ -761,6 +769,7 @@ object QuestionCardBinder {
         val density = ctx.resources.displayMetrics.density
         val response = com.lytree.qbank.data.model.ResponseSpec.fromJson(q.responseJson)
         val number = response?.kind == "number" || response?.number != null
+        val english = !number && EnglishInput.isEnglishQuestion(q, cb.paperTextConfig.paperProfile)
         val declared = response?.expectedCount?.takeIf { it > 0 }
         val standardCount = q.answer.split("||").takeIf { it.size > 1 }?.size ?: 1
         val count = (declared ?: standardCount).coerceAtLeast(1)
@@ -773,6 +782,23 @@ object QuestionCardBinder {
             raw.isBlank() -> List(count) { "" }
             else -> raw.split('|', '；', ';', '\n').map { it.trim() }
         }.let { it + List((count - it.size).coerceAtLeast(0)) { "" } }.take(count)
+        val poem=com.lytree.qbank.data.model.PoemInlineSpec.project(q)
+        if(!revealNow&&!readOnly&&poem!=null){
+            b.tvStem.visibility=View.GONE
+            b.stemMedia.visibility=View.GONE
+            b.stemRich.visibility=View.GONE
+            val view=PoemInlineView(ctx,poem,values,night,fontScale,{readOnly||cb.structuredLocked?.invoke()==true}){parts->
+                if(!readOnly&&cb.structuredLocked?.invoke()!=true){answers[q.id]=if(parts.all{it.isBlank()})"" else parts.joinToString("||"){it.trim()};(cb.onTextAnswerChanged?:cb.onAnswerChanged)(q)}
+            }
+            val pad=ctx.resources.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start);view.setPadding(pad,0,pad,0);b.optionsBox.addView(view);return
+        }
+        val projection=ClozePassage.project(q)
+        if(!revealNow&&!readOnly&&projection!=null&&ClozePassage.compatible(projection,values)){
+            val view=ClozeChoiceView(ctx,projection,values,night,fontScale,{readOnly||cb.structuredLocked?.invoke()==true}){parts->
+                if(!readOnly&&cb.structuredLocked?.invoke()!=true){answers[q.id]=if(parts.all{it.isBlank()})"" else parts.joinToString("||");(cb.onTextAnswerChanged?:cb.onAnswerChanged)(q)}
+            }
+            val pad=ctx.resources.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start);view.setPadding(pad,0,pad,0);b.optionsBox.addView(view);return
+        }
         val correctness = if (revealNow) Judge.fillBlankCorrectness(q, raw, answerState) else emptyList()
         val inputColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_body)
         val hintColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_hint)
@@ -782,7 +808,20 @@ object QuestionCardBinder {
         val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_note_bg else R.color.fb_note_bg)
         val inputs = ArrayList<android.widget.EditText>()
         val unitInputs = ArrayList<android.widget.EditText?>()
-        val fixedUnit = response?.number?.unit?.takeIf { it.isNotBlank() }.orEmpty()
+        fun clozeMessage(filled: Int): String {
+            val label = when { filled == 0 -> "未答"; filled >= count -> "全部完成"; else -> "部分完成" }
+            return "完形填空：${label}（${filled}/${count} 空）· 整卷交卷后统一判分"
+        }
+        val clozeProgress = if (response?.cloze == true && !revealNow && !readOnly) {
+            TextView(ctx).apply {
+                text = clozeMessage(values.count { it.isNotBlank() })
+                textSize = 12f * fontScale
+                setTextColor(hintColor)
+                setPadding((16 * density).toInt(), (6 * density).toInt(), (16 * density).toInt(), (4 * density).toInt())
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                b.optionsBox.addView(this)
+            }
+        } else null
         // Match the actual pane; first-layout and split pane widths are not available at bind time.
 
         fun centeredWidthParams(): LinearLayout.LayoutParams {
@@ -798,6 +837,7 @@ object QuestionCardBinder {
                 if (numberText.isEmpty()) "" else "$numberText $unitText".trim()
             }
             answers[q.id] = if (parts.all { it.isBlank() }) "" else parts.joinToString("||")
+            clozeProgress?.text = clozeMessage(parts.count { it.isNotBlank() })
             (cb.onTextAnswerChanged ?: cb.onAnswerChanged)(q)
         }
 
@@ -847,6 +887,7 @@ object QuestionCardBinder {
                     background = null
                     hint = when {
                         number -> "数值"
+                        english -> EnglishInput.blankPlaceholder(false)
                         n > 1 -> "第 ${index + 1} 空"
                         else -> "输入答案"
                     }
@@ -854,14 +895,19 @@ object QuestionCardBinder {
                         android.text.InputType.TYPE_CLASS_NUMBER or
                             android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or
                             android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+                    } else if (english) {
+                        android.text.InputType.TYPE_CLASS_TEXT or
+                            android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                     } else {
                         android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
                     }
-                    imeOptions = if (n > 1) {
+                    imeOptions = (if (n > 1) {
                         android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
                     } else {
                         android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-                    }
+                    }) or if (english) {
+                        android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                    } else 0
                     isFocusable = !readOnly
                     isFocusableInTouchMode = !readOnly
                     isCursorVisible = !readOnly
@@ -871,8 +917,9 @@ object QuestionCardBinder {
                 inputs.add(edit)
                 val unitEdit = if (number) {
                     android.widget.EditText(ctx).apply {
-                        setText(initialUnit.ifBlank { fixedUnit })
-                        hint = fixedUnit.ifBlank { "单位" }
+                        // 不代填单位：即使题干给了标准单位也只作提示，作答留空，避免可选单位题被悄悄带上单位提交。
+                        setText(initialUnit)
+                        hint = if (response?.number?.unitRequired == true) "单位（必填）" else "单位（可省略）"
                         minHeight = (48 * density).toInt()
                         minWidth = (44 * density).toInt()
                         maxWidth = (84 * density).toInt()
@@ -996,6 +1043,22 @@ object QuestionCardBinder {
             }
         }
 
+        if (english) {
+            val judge = TextView(ctx).apply {
+                text = EnglishInput.judgeHint(response)
+                textSize = 12f * fontScale
+                setTextColor(hintColor)
+                setPadding(
+                    ctx.resources.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start),
+                    0,
+                    ctx.resources.getDimensionPixelSize(R.dimen.fb_content_padding_h),
+                    (4 * density).toInt()
+                )
+                contentDescription = text
+            }
+            b.optionsBox.addView(judge)
+        }
+
         if (count > 1 && !readOnly) {
             val nav = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1043,7 +1106,18 @@ object QuestionCardBinder {
         val ctx = b.root.context
         val density = ctx.resources.displayMetrics.density
         val rules = LongTextRules.forQuestion(q, cb.paperTextConfig)
+        val english = EnglishInput.isEnglishQuestion(q, cb.paperTextConfig.paperProfile)
         val initial = (answerState?.payload as? String) ?: answers[q.id].orEmpty()
+        val sentences=TranslationSentences.source(q)
+        val parts=sentences?.let{TranslationSentences.draft(it,initial)}
+        if(sentences!=null&&parts!=null){
+            val view=TranslationSentenceView(ctx,sentences,parts,rules,night,fontScale,readOnly,{cb.structuredLocked?.invoke()==true||readOnly}){value->
+                if(!readOnly&&cb.structuredLocked?.invoke()!=true){answers[q.id]=value;cb.onTextAnswerChanged?.invoke(q)?:cb.onAnswerChanged(q)}
+            }
+            val wrap=LinearLayout(ctx).apply{orientation=LinearLayout.VERTICAL;val h=ctx.resources.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start);setPadding(h,0,h,0);addView(view)}
+            if(showInk&&!readOnly)wrap.addView(touchedButton(ctx,"手写批注",ContextCompat.getColor(ctx,if(night)R.color.fb_night_text_meta else R.color.fb_text_meta),density,fontScale).apply{setOnClickListener{cb.onInkClicked(q)}})
+            b.optionsBox.addView(wrap);return
+        }
         val inputColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_body)
         val hintColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_hint)
         val metaColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_meta)
@@ -1097,11 +1171,16 @@ object QuestionCardBinder {
             hint = when {
                 readOnly -> "未填写文字答案"
                 rules.mathTask -> "在此输入步骤，或使用下方手写批注"
+                english -> EnglishInput.writingPlaceholder()
                 else -> "在此输入作答内容"
             }
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                if (english) {
+                    android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                } else {
+                    android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                }
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NONE
             setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
             isFocusable = !readOnly
@@ -1118,6 +1197,27 @@ object QuestionCardBinder {
             )
         )
         root.addView(field)
+
+        // 作文格纸：按每行格数画格线，提供段首缩进与切换普通输入。
+        var gridOn = true
+        var gridMeta: TextView? = null
+        var gridDrawable: GridPaperDrawable? = null
+        val plainFieldBg = field.background
+        fun applyGridBackground() {
+            if (!rules.gridPaper) return
+            if (gridOn) {
+                val drawable = gridDrawable ?: GridPaperDrawable(
+                    rules.gridCols,
+                    edit.lineHeight.coerceAtLeast((24 * density).toInt()),
+                    borderNormal,
+                    bgNormal
+                ).also { gridDrawable = it }
+                field.background = drawable
+                edit.background = null
+            } else {
+                field.background = plainFieldBg
+            }
+        }
 
         val count = TextView(ctx).apply {
             textSize = 12f * fontScale
@@ -1145,6 +1245,74 @@ object QuestionCardBinder {
             val warningText = LongTextAnswer.warningText(rules, status)
             warning.visibility = if (warningText == null) View.GONE else View.VISIBLE
             warning.text = warningText.orEmpty()
+            gridMeta?.text = if (gridOn) {
+                "已占 ${GridPaper.layout(edit.text?.toString().orEmpty(), rules.gridCols).lines} 行"
+            } else {
+                "普通输入"
+            }
+        }
+
+        if (rules.gridPaper) {
+            val bar = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (8 * density).toInt() }
+            }
+            val title = TextView(ctx).apply {
+                text = "作文格纸 · 每行 ${rules.gridCols} 格"
+                textSize = 12f * fontScale
+                setTextColor(metaColor)
+            }
+            val meta = TextView(ctx).apply {
+                textSize = 12f * fontScale
+                setTextColor(metaColor)
+                setPadding((8 * density).toInt(), 0, 0, 0)
+            }
+            gridMeta = meta
+            val spacer = View(ctx).apply {
+                layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+            }
+            val indentButton = touchedButton(ctx, "段首缩进两格", metaColor, density, fontScale).apply {
+                contentDescription = "段首缩进两格"
+                visibility = if (readOnly) View.GONE else View.VISIBLE
+                setOnClickListener {
+                    if (readOnly) return@setOnClickListener
+                    val text = edit.text?.toString().orEmpty()
+                    val caret = edit.selectionStart.takeIf { it >= 0 }?.coerceIn(0, text.length)
+                        ?: text.length
+                    val (next, newCaret) = GridPaper.insertParagraphIndent(text, caret)
+                    if (next != text) {
+                        edit.setText(next)
+                        edit.setSelection(newCaret.coerceIn(0, next.length))
+                    }
+                }
+            }
+            val toggleButton = touchedButton(ctx, "切换普通输入", metaColor, density, fontScale).apply {
+                contentDescription = "切换普通输入或作文格纸"
+                visibility = if (readOnly) View.GONE else View.VISIBLE
+                setOnClickListener {
+                    if (readOnly) return@setOnClickListener
+                    gridOn = !gridOn
+                    applyGridBackground()
+                    indentButton.visibility = if (gridOn) View.VISIBLE else View.GONE
+                    text = if (gridOn) "切换普通输入" else "切换作文格纸"
+                    renderCount()
+                }
+            }
+            bar.addView(title)
+            bar.addView(meta)
+            bar.addView(spacer)
+            bar.addView(indentButton)
+            bar.addView(toggleButton)
+            root.addView(bar, root.indexOfChild(field))
+            applyGridBackground()
+            edit.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                gridDrawable?.updateRowHeight(edit.lineHeight)
+            }
+            renderCount()
         }
 
         if (!readOnly) {
@@ -1167,7 +1335,11 @@ object QuestionCardBinder {
                         edit.setSelection(selStart.coerceAtMost(selEnd), selStart.coerceAtLeast(selEnd))
                         before = original
                         rejected = false
-                        android.widget.Toast.makeText(ctx, "已达字数上限，本次输入未写入", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(
+                            ctx,
+                            "已达${rules.unit}数上限 ${rules.maxChars} ${rules.unit}，本次输入未写入；请先精简",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
                     }
                     answers[q.id] = edit.text?.toString().orEmpty()
                     cb.onTextAnswerChanged?.invoke(q) ?: cb.onAnswerChanged(q)

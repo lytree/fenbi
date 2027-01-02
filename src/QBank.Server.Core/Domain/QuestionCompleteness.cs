@@ -90,8 +90,14 @@ public static class QuestionCompleteness
         var gradingValid = ValidJsonIfPresent(q.GradingJson);
         if (!responseValid)
             issues.Add(new("INVALID_RESPONSE_SPEC", "responseJson", "作答规格不是合法 JSON 对象"));
+        if (responseValid && !PoemInlineProjection.ValidIfPresent(q.ResponseJson,type,q.Stem,q.Material))
+            issues.Add(new("INVALID_POEM_INLINE", "responseJson", "诗文文中空位须与确认的遮挡题干和稳定编号一致"));
         if (!gradingValid)
             issues.Add(new("INVALID_GRADING_SPEC", "gradingJson", "评分规格不是合法 JSON 对象"));
+
+        if (gradingValid && MaterialEvidenceAnnotation.Warning(q.GradingJson, q.Material) is { } evidenceWarning)
+            issues.Add(new(evidenceWarning, "gradingJson",
+                evidenceWarning == "MATERIAL_EVIDENCE_PENDING" ? "材料依据待补；可先发布" : "材料依据已失效，请解除或重新标注后发布", MaterialEvidenceAnnotation.BlocksPublish(q.GradingJson,q.Material) ? "error" : "warning"));
 
         var supported = IsSupportedType(type);
         if (!supported)

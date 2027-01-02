@@ -171,6 +171,134 @@ public sealed class QuestionBatchTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Manual_score_protected_force_is_one_batch_and_undo_skips_later_edit()
+    {
+        using (var scope = _host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+            (await db.Questions.SingleAsync(q => q.Gid == "q1")).Score = 15;
+            (await db.Questions.SingleAsync(q => q.Gid == "q2")).Score = 20;
+            db.Questions.Add(new Question { Gid = "q3", PaperGid = "p1", Position = 2, Type = "subjective",
+                Stem = "三", Answer = "要点", Keywords = "要点", Score = 30, Rev = 1 });
+            await db.SaveChangesAsync();
+        }
+        _client.DefaultRequestHeaders.Authorization = new("Bearer", _token);
+        async Task Edit(string gid, int rev, double score)
+        {
+            var response = await _client.PutAsJsonAsync("/v1/questions/" + gid, new
+            {
+                baseRev = rev, payload = new { type = "subjective", stem = "手工修改", answer = "要点", keywords = "要点", score }
+            });
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        }
+        async Task<JsonElement> Batch(double score, bool force)
+        {
+            using var scope = _host.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+            var targets = await db.Questions.AsNoTracking().Select(q => new { gid = q.Gid, baseRev = q.Rev }).ToArrayAsync();
+            var response = await _client.SendAsync(Request(new { action = "set_score", score, overrideManual = force, questions = targets }));
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        await Edit("q3", 1, 35);
+        var previewResponse = await _client.PostAsJsonAsync("/v1/papers/p1/questions/batch/preview", new
+        {
+            action = "set_score", score = 10,
+            questions = new[] { new { gid = "q1", baseRev = 2 }, new { gid = "q2", baseRev = 3 }, new { gid = "q3", baseRev = 2 } }
+        });
+        Assert.True(previewResponse.IsSuccessStatusCode, await previewResponse.Content.ReadAsStringAsync());
+        var preview = await previewResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(55, preview.GetProperty("totalScore").GetDouble());
+        Assert.Equal("q3", preview.GetProperty("skipped")[0].GetString());
+        using (var scope = _host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+            Assert.Equal(0, await db.QuestionBatchHistory.CountAsync());
+            Assert.Equal(70, await db.Questions.SumAsync(q => q.Score));
+        }
+        var first = await Batch(10, false);
+        Assert.Equal(55, first.GetProperty("totalScore").GetDouble());
+        Assert.Equal("q3", first.GetProperty("skipped")[0].GetString());
+        var forced = await Batch(10, true);
+        Assert.Equal(30, forced.GetProperty("totalScore").GetDouble());
+        var next = await Batch(11, false);
+        Assert.Equal(32, next.GetProperty("totalScore").GetDouble());
+        Assert.Equal("q3", next.GetProperty("skipped")[0].GetString());
+        int rev;
+        using (var scope = _host.Services.CreateScope())
+            rev = await scope.ServiceProvider.GetRequiredService<QBankDbContext>().Questions
+                .Where(q => q.Gid == "q2").Select(q => q.Rev).SingleAsync();
+        await Edit("q2", rev, 40);
+        var batchId = next.GetProperty("batchId").GetString();
+        var undo = await _client.PostAsync("/v1/papers/p1/questions/batch/" + batchId + "/undo", null);
+        Assert.True(undo.IsSuccessStatusCode, await undo.Content.ReadAsStringAsync());
+        var result = await undo.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("q2", result.GetProperty("skipped")[0].GetString());
+        Assert.Equal(60, result.GetProperty("totalScore").GetDouble());
+        using (var scope = _host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+            var values = await db.Questions.AsNoTracking().OrderBy(q => q.Gid).Select(q => q.Score).ToListAsync();
+            Assert.Equal(new double[] { 10, 40, 10 }, values);
+            Assert.Equal(1, (await db.QuestionBatchOverrides.SingleAsync(x => x.QuestionGid == "q3")).ScoreManual);
+        }
+        Assert.Equal(HttpStatusCode.Conflict, (await _client.PostAsync("/v1/papers/p1/questions/batch/" + batchId + "/undo", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.PostAsync("/v1/papers/p1/questions/batch/unowned/undo", null)).StatusCode);
+        var history = await _client.GetFromJsonAsync<JsonElement>("/v1/papers/p1/questions/batch/history");
+        Assert.Equal(3, history.GetProperty("batches").GetArrayLength());
+        Assert.True(history.GetProperty("batches")[0].GetProperty("undoneAt").GetInt64() > 0);
+    }
+    [Fact]
+    public async Task Editing_type_protects_only_type_and_keeps_explicit_writing_rules_after_reload()
+    {
+        _client.DefaultRequestHeaders.Authorization = new("Bearer", _token);
+        var edit = await _client.PutAsJsonAsync("/v1/questions/q1", new
+        {
+            baseRev = 2,
+            payload = new
+            {
+                type = "subjective", stem = "材料作文", score = 5, answer = "参考", keywords = "要点",
+                responseSpec = new { version = 1, kind = "longText", countUnit = "chars", hardMax = false, gridPaper = true, gridCols = 20 },
+            },
+        });
+        Assert.True(edit.IsSuccessStatusCode, await edit.Content.ReadAsStringAsync());
+        var detail = await _client.GetFromJsonAsync<JsonElement>("/v1/papers/p1/completeness");
+        var item = detail.GetProperty("items")[0];
+        Assert.True(item.GetProperty("typeManual").GetBoolean());
+        Assert.False(item.GetProperty("scoreManual").GetBoolean());
+        var questions = new[] { new { gid = "q1", baseRev = 3 } };
+        var keep = await _client.SendAsync(Request(new { action = "set_type", type = "fill", questions }));
+        Assert.True(keep.IsSuccessStatusCode, await keep.Content.ReadAsStringAsync());
+        Assert.Equal("q1", (await keep.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("skipped")[0].GetString());
+        var score = await _client.SendAsync(Request(new { action = "set_score", score = 10, questions }));
+        Assert.True(score.IsSuccessStatusCode, await score.Content.ReadAsStringAsync());
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        var saved = await db.Questions.AsNoTracking().SingleAsync(q => q.Gid == "q1");
+        Assert.Equal(10, saved.Score);
+        Assert.Equal("subjective", saved.Type);
+        using var json = JsonDocument.Parse(saved.ResponseJson);
+        Assert.Equal("chars", json.RootElement.GetProperty("countUnit").GetString());
+        Assert.False(json.RootElement.GetProperty("hardMax").GetBoolean());
+        Assert.True(json.RootElement.GetProperty("gridPaper").GetBoolean());
+    }
+
+    [Fact]
+    public void Server_csv_cloze_marker_survives_candidate_and_submission_payload()
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes("题型,题干,答案\n完形填空,三空,one||two||three\n");
+        var result = QBank.Server.Domain.ImportParser.Parse("synthetic.csv", bytes);
+        var item = Assert.Single(Assert.Single(result.Candidates).Questions);
+        Assert.Equal("fill", item.Type);
+        Assert.True(item.Cloze);
+        var payload = QBank.Server.Domain.ImportCommit.ToQuestionPayload(JsonSerializer.SerializeToElement(item, JsonSerializerOptions.Web));
+        var row = new Question();
+        QBank.Server.Domain.ContentStore.FillQuestion(row, payload, 1);
+        Assert.Equal("fill", row.Type);
+        Assert.True(JsonDocument.Parse(row.ResponseJson).RootElement.GetProperty("cloze").GetBoolean());
+        Assert.Equal("one||two||three", row.Answer);
+    }
+    [Fact]
     public void Batch_route_is_not_exposed_to_learning_client()
     {
         Assert.True(RouteRoles.IsEditorOnly("/v1/papers/p1/questions/batch"));

@@ -160,6 +160,11 @@ public static class PaperEndpoints
                     download.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
                     (!published.GetBoolean() && download.GetBoolean()))
                     return Api.Error(400, "VALIDATION_FAILED", "请同时指定发布和下载开关，草稿不能允许下载");
+                if (published.GetBoolean()) {
+                    var explicitPoems = await db.Questions.AsNoTracking().Where(q => q.PaperGid == gid && q.Disabled == 0 && q.ResponseJson != "").Select(q => new {q.Gid,q.Type,q.Stem,q.Material,q.ResponseJson}).ToListAsync();
+                    var bad = explicitPoems.FirstOrDefault(q => PoemInlineProjection.HasExplicitProperty(q.ResponseJson) && !PoemInlineProjection.ValidIfPresent(q.ResponseJson, QuestionCompleteness.NormalizeType(q.Type), q.Stem, q.Material));
+                    if (bad is not null) return Api.Error(400,"VALIDATION_FAILED","诗文空位与题面不匹配",new { questionGid=bad.Gid, field="responseJson" });
+                }
                 paper.Published = published.GetBoolean();
                 paper.AllowDownload = download.GetBoolean();
             }

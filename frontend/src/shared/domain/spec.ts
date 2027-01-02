@@ -1,3 +1,6 @@
+import {poemProjection} from './poem-inline'
+import {clozeChoices} from './cloze-choices'
+import { translationSentences } from './translation-sentences'
 /**
  * 结构化作答 / 评分规格的解析与校验。
  *
@@ -15,9 +18,14 @@ export interface SpecIssue {
 }
 
 export const RESPONSE_KINDS = [
-  'single', 'multi', 'judge', 'text', 'blanks', 'number', 'longText', 'match', 'order', 'subjective',
+  'single', 'multi', 'judge', 'text', 'blanks', 'number', 'longText', 'handwriting', 'match', 'order', 'subjective',
 ] as const
 export type ResponseKind = (typeof RESPONSE_KINDS)[number]
+
+/** 长文/手写/主观作答共用的长文容器类型；三端统一按并集识别。 */
+export function isLongTextKind(kind: unknown): boolean {
+  return kind === 'longText' || kind === 'handwriting' || kind === 'subjective'
+}
 
 export const TASK_KINDS = [
   'general', 'summary', 'analysis', 'countermeasure', 'application',
@@ -30,6 +38,14 @@ export const INPUT_MODES = ['text', 'handwriting'] as const
 
 export const CHAR_COUNT_MODES = ['including_punctuation', 'excluding_punctuation'] as const
 
+/** 长文计数单位：默认按字；英语写作/翻译可按英文词计数（`countUnit`）。 */
+export const COUNT_UNITS = ['chars', 'words'] as const
+export type CountUnit = (typeof COUNT_UNITS)[number]
+
+export const GRID_COLS_MIN = 10
+export const GRID_COLS_MAX = 40
+export const GRID_COLS_DEFAULT = 20
+
 export const TOLERANCE_MODES = ['abs_or_rel', 'abs', 'rel'] as const
 
 export const RESPONSE_KIND_LABEL: Record<string, string> = {
@@ -40,6 +56,7 @@ export const RESPONSE_KIND_LABEL: Record<string, string> = {
   blanks: '多空填空',
   number: '数值',
   longText: '长文 / 主观',
+  handwriting: '手写',
   match: '配对',
   order: '排序',
   subjective: '主观',
@@ -282,7 +299,7 @@ function checkOrderAnswer(out: SpecIssue[], q: Pick<Question, 'answer'>, fragmen
  */
 export function responseSpecIssues(
   value: unknown,
-  q: Pick<Question, 'type' | 'answer'>,
+  q: Pick<Question, 'type' | 'answer'> & Partial<Pick<Question,'stem'|'material'>>,
 ): SpecIssue[] {
   const out: SpecIssue[] = []
   if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) return out
@@ -298,6 +315,9 @@ export function responseSpecIssues(
   if (obj.taskKind !== undefined && !TASK_KINDS.includes(String(obj.taskKind) as (typeof TASK_KINDS)[number])) {
     addIssue(out, 'error', `taskKind 非法：${String(obj.taskKind)}`)
   }
+  if (obj.translationSentences !== undefined && !translationSentences(obj,q.type,q.stem??'',q.material??'')) {
+    addIssue(out, 'error', '翻译分句需要2–30条有效唯一ID，原句必须来自题干或材料；仅适用于普通翻译长文本')
+  }
   if (obj.inputModes !== undefined) {
     if (!Array.isArray(obj.inputModes)) {
       addIssue(out, 'error', 'inputModes 必须是数组')
@@ -312,6 +332,26 @@ export function responseSpecIssues(
   const charCount = obj.charCount ?? 'including_punctuation'
   if (!CHAR_COUNT_MODES.includes(String(charCount) as (typeof CHAR_COUNT_MODES)[number])) {
     addIssue(out, 'error', `charCount 非法：${String(charCount)}`)
+  }
+  if (obj.hardMax !== undefined && typeof obj.hardMax !== 'boolean') {
+    addIssue(out, 'error', 'hardMax 必须是布尔值')
+  }
+  if (obj.countUnit !== undefined && !COUNT_UNITS.includes(String(obj.countUnit) as CountUnit)) {
+    addIssue(out, 'error', `countUnit 非法：${String(obj.countUnit)}`)
+  }
+  if (obj.gridPaper !== undefined && typeof obj.gridPaper !== 'boolean') {
+    addIssue(out, 'error', 'gridPaper 必须是布尔值')
+  }
+  if(obj.poemInline!==undefined&&!poemProjection(obj,{type:q.type,stem:q.stem??"",material:q.material??""}))addIssue(out,"error","诗文文中空位必须与作者确认的遮挡题干、空序和稳定ID一致")
+  if(obj.clozeChoices!==undefined&&!clozeChoices(obj,{type:q.type,stem:q.stem??'',material:q.material??''}))addIssue(out,'error','完形候选需明确编号原文、顺序唯一空 ID、每空有效选项；不得从标准答案推断')
+  if (obj.cloze !== undefined && typeof obj.cloze !== 'boolean') {
+    addIssue(out, 'error', 'cloze 必须是布尔值')
+  }
+  if (obj.gridCols !== undefined) {
+    const cols = obj.gridCols
+    if (typeof cols !== 'number' || !Number.isInteger(cols) || cols < GRID_COLS_MIN || cols > GRID_COLS_MAX) {
+      addIssue(out, 'error', `gridCols 必须是 ${GRID_COLS_MIN}–${GRID_COLS_MAX} 的整数`)
+    }
   }
   if (obj.expectedCount !== undefined) {
     const count = obj.expectedCount
@@ -380,6 +420,14 @@ export function responseSpecIssues(
   }
   if (kind === 'match' && obj.lefts === undefined && obj.rights === undefined) {
     addIssue(out, 'warn', '配对题建议声明 lefts / rights，否则 App 无法点选配对')
+  }
+  if (obj.gridPaper === true) {
+    if (String(obj.countUnit ?? 'chars') === 'words') {
+      addIssue(out, 'warn', '按词计数时不显示作文格纸')
+    }
+    if (!(isLongTextKind(kind) || kind === 'text')) {
+      addIssue(out, 'warn', '作文格纸仅用于长文 / 主观作答')
+    }
   }
   return out
 }

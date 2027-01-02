@@ -1,4 +1,5 @@
 import {webState} from '../../shared/api/web-state'
+import {authoredMatch,sevenGapProjection,validGapScratch,type GapScratch} from './seven-gaps'
 /**
  * Web 端在线练习：作答状态、判分与记录生成。
  *
@@ -10,8 +11,10 @@ import { reactive, ref } from 'vue'
 import type { Question } from '../../types'
 import { currentQuestions, currentSheet, openClientSet, state, toast } from '../editor/paper-store'
 import { clientApi as api, serverMode } from '../../shared/api/client-api'
-import { responseSpecOf, specItems, specObject, splitAnswerBlanks, hasScoringBasis } from '../../shared/domain/spec'
-import { normKeys } from '../../shared/render/qview'
+import { responseSpecOf, specItems, specObject, splitAnswerBlanks, hasScoringBasis, isLongTextKind } from '../../shared/domain/spec'
+import { DEFAULT_PAPER_TEXT_CONFIG, paperTextConfigFrom, type PaperTextConfig } from '../../shared/domain/longText'
+import { DEFAULT_PAPER_TOOLS, paperToolsFrom, type PaperToolsConfig } from '../../shared/domain/paperTools'
+import { isJudgeQuestionType, normKeys } from '../../shared/render/qview'
 import {
   canReveal, resolveSession, type SessionOverrides, type SessionPreset, type SessionSettings,
 } from './session'
@@ -31,6 +34,8 @@ export interface ExamResponse {
   pairs: Record<string, string>
   /** 排序：片段 id 序列 */
   order: string[]
+  /** 卷配置允许草稿纸时按题保存的演算草稿；不计分、不进入答案 */
+  scratch?: string
 }
 
 export interface ExamResult {
@@ -136,6 +141,13 @@ export const exam = reactive({
   lastDraftPush: 0,
   questions: [] as Question[],
   answers: {} as Record<number, ExamResponse>,
+  gapDrafts: {} as Record<string,GapScratch>,
+  /** 卷级字数口径与硬上限；题目显式声明优先，缺省含标点、不硬截断。 */
+  paperTextConfig: { ...DEFAULT_PAPER_TEXT_CONFIG } as PaperTextConfig,
+  /** 当前卷型（GENERAL/ENGLISH/...），用于英语专门输入等卷型默认体验。 */
+  paperProfile: '',
+  /** 卷级学习工具（草稿纸 / 计算器 / 材料布局）；未开启时不给入口。 */
+  paperTools: { ...DEFAULT_PAPER_TOOLS } as PaperToolsConfig,
   startedAt: 0,
   /** 恢复草稿后的活跃计时起点；离开页面的时间不计入用时/倒计时。 */
   activeStartedAt: 0,
@@ -169,32 +181,23 @@ export function standardBlanks(answer: string): string[][] {
 
 export function expectedBlankCount(q: Question): number {
   const spec = responseSpec(q)
-  if (spec.kind === 'longText') return 1
+  if (isLongTextKind(spec.kind)) return 1
   const declared = Number(spec.expectedCount)
   if (Number.isInteger(declared) && declared > 0) return declared
   const blanks = standardBlanks(q.answer).length
   return blanks > 0 ? blanks : 1
 }
 
-/** 配对左项 / 右项：优先读规格，旧数据从标答的 `左=右` 反推。 */
-export function matchItems(q: Question): { lefts: { id: string; text: string }[]; rights: { id: string; text: string }[] } {
-  const spec = responseSpec(q)
-  let lefts = specItems(spec.lefts)
-  let rights = specItems(spec.rights)
-  if (!lefts.length || !rights.length) {
-    const pairs = Object.entries(expectedPairs(q.answer))
-    if (!lefts.length) lefts = pairs.map(([id]) => ({ id, text: id }))
-    if (!rights.length) rights = pairs.map(([, id]) => ({ id, text: id }))
-  }
-  return { lefts, rights }
-}
+/** Only explicit authored pairs; do not infer candidates from standard answers. */
+export function matchItems(q:Question){return authoredMatch(q)}
 
-/** 排序片段：优先读规格；没有就按标答里的 id 反推。 */
+/** Only explicit stable authored candidates, never infer options/order from the reference answer. */
 export function orderItems(q: Question): { id: string; text: string }[] {
-  const spec = responseSpec(q)
-  const items = specItems(spec.fragments)
-  if (items.length) return items
-  return parseOrderIds(q.answer).map((id) => ({ id, text: id }))
+  const spec=responseSpec(q),raw=spec.fragments
+  if(!Array.isArray(raw)||raw.length<2||raw.length>100||(spec.version!==undefined&&spec.version!==1)||(spec.kind!==undefined&&spec.kind!=='order')||(spec.expectedCount!==undefined&&spec.expectedCount!==0&&spec.expectedCount!==raw.length))return []
+  const items:{id:string;text:string}[]=[];const seen=new Set<string>()
+  for(const entry of raw){const v=specObject(entry);if(!v||typeof v.id!=='string'||!v.id.trim()||v.id!==v.id.trim()||seen.has(v.id))return [];const text=v.text??v.content;if(typeof text!=='string'||!text.trim())return [];seen.add(v.id);items.push({id:v.id,text})}
+  return items
 }
 
 /* ------------------------------------------------------------------ 作答状态 */
@@ -226,10 +229,10 @@ export function responseOf(q: Question): ExamResponse {
   return fresh
 }
 
-/** 页面默认排序仅供展示，未主动移动/确认前不写入 response.order。 */
+/** Only the actual selected order. The available bank is separate and never prefilled. */
 export function displayOrder(q:Question, resp:ExamResponse):string[] {
   const actual=resp.order.length ? resp.order : parseOrderIds(resp.text)
-  return actual.length ? actual.slice() : orderItems(q).map(x=>x.id)
+  return actual.slice()
 }
 
 /** 文本兼容旧记录，但空格分隔符本身不是作答。 */
@@ -245,6 +248,51 @@ export function isAnswered(q: Question, resp: ExamResponse): boolean {
   if (q.type === 'match') return userAnswerText(q,resp).length>0
   if (q.type === 'order') return (resp.order.length ? resp.order : parseOrderIds(resp.text)).some(x=>x.trim())
   return resp.text.trim().length > 0
+}
+
+/* ------------------------------------------------------------------ 完形填空 */
+
+/** 显式完形可采用逐空填答或选择题，统一依赖 responseSpec.cloze 标识。 */
+export function isClozeQuestion(q: Question): boolean {
+  return responseSpec(q).cloze === true
+}
+
+export type ClozeProgress = 'unanswered' | 'partial' | 'complete'
+
+/** 完形进度：未答 / 部分完成 / 全部完成（按标准空数判定）。 */
+function clozeCounts(q: Question, resp: ExamResponse) {
+  const blanks = q.type === 'fill' ? fillResponseBlanks(resp) : [resp.text]
+  const total = q.type === 'fill' ? Math.max(1, expectedBlankCount(q)) : 1
+  const filled = blanks.slice(0, total).filter(x => x.trim()).length
+  return { total, filled }
+}
+
+export function clozeProgress(q: Question, resp: ExamResponse): ClozeProgress {
+  const { total, filled } = clozeCounts(q, resp)
+  if (filled <= 0) return 'unanswered'
+  return filled >= total ? 'complete' : 'partial'
+}
+
+/** 完形状态文案；所有空格填完也只在整卷交卷后判分与展示答案。 */
+export function clozeStatusText(q: Question, resp: ExamResponse): string {
+  const { total, filled } = clozeCounts(q, resp)
+  const label = filled <= 0 ? '未答' : filled >= total ? '全部完成' : '部分完成'
+  return `完形填空：${label}（${filled}/${total} 空）· 整卷交卷后统一判分`
+}
+
+// 答题卡按完成度计数。草稿保存及部分得分仍按是否有作答判断。
+export function isComplete(q: Question, resp: ExamResponse): boolean {
+  return isClozeQuestion(q) ? clozeProgress(q, resp) === 'complete' : isAnswered(q, resp)
+}
+
+export function incompleteMessage(items: Question[]): string {
+  let missing = 0
+  for (const q of items) {
+    if (!isClozeQuestion(q)) continue
+    const { total, filled } = clozeCounts(q, responseOf(q))
+    missing += total - filled
+  }
+  return missing ? `还有 ${items.length} 题未完成，完形填空还差 ${missing} 空` : `还有 ${items.length} 题未作答`
 }
 
 /* ------------------------------------------------------------------ 启动 / 结束 */
@@ -280,7 +328,10 @@ export function startExam(
   exam.recordSource = opts.recordSource ?? 0
   exam.wrongOnly = opts.wrongOnly ?? false
   exam.questions = questions
-  exam.answers = {}
+  exam.paperTextConfig = paperTextConfigFrom(sheet?.configJson ?? sheet?.config)
+  exam.paperTools = paperToolsFrom(sheet?.configJson ?? sheet?.config)
+  exam.paperProfile = String((sheet as { profile?: string } | null)?.profile ?? '')
+  exam.answers = {}; exam.gapDrafts = {}
   exam.confirmed = {}
   exam.confirmedResults = {}
   exam.excludedUids = []
@@ -470,7 +521,10 @@ export function closeExam(discardDraft = true): void {
   exam.open = false
   exam.submitted = false
   exam.questions = []
-  exam.answers = {}
+  exam.answers = {}; exam.gapDrafts = {}
+  exam.paperTextConfig = { ...DEFAULT_PAPER_TEXT_CONFIG }
+  exam.paperTools = { ...DEFAULT_PAPER_TOOLS }
+  exam.paperProfile = ''
   exam.confirmed = {}
   exam.confirmedResults = {}
   exam.excludedUids = []
@@ -485,7 +539,7 @@ function isImmediateReveal(): boolean {
 
 /** 即时模式里只有单选 / 判断在点选项后自动判；批量模式整组统一确认。 */
 export function isAutoJudgedChoice(q: Question): boolean {
-  return isImmediateReveal() && (q.type === 'single' || q.type === 'truefalse')
+  return !isClozeQuestion(q) && isImmediateReveal() && (q.type === 'single' || isJudgeQuestionType(q.type))
 }
 
 /** 本次练习仍可见的题；斩题只从这里移除，原始题目与历史记录保持不变。 */
@@ -500,16 +554,20 @@ export function batchStartIndex(q: Question): number {
 
 export function batchQuestions(q: Question): Question[] {
   const start = batchStartIndex(q)
+  // 完形填空只能整卷交卷后判分，不参与分组确认/锁定。
   return activeExamQuestions().slice(start, start + exam.batchSize)
+    .filter((item) => !isClozeQuestion(item))
 }
 
 export function isBatchLast(q: Question): boolean {
   const group = batchQuestions(q)
-  return group[group.length - 1]?._uid === q._uid
+  return group.length > 0 && group[group.length - 1]?._uid === q._uid
 }
 
 export function isBatchConfirmed(q: Question): boolean {
-  return batchQuestions(q).every((item) => !!exam.confirmed[item._uid])
+  if (isClozeQuestion(q)) return false
+  const group = batchQuestions(q)
+  return group.length > 0 && group.every((item) => !!exam.confirmed[item._uid])
 }
 
 /** 整组确认：未作答也允许，与交卷前确认空题一致；结果只作为练习反馈。 */
@@ -532,9 +590,10 @@ export function slashQuestion(q: Question): void {
   if (!exam.excludedUids.includes(q._uid)) exam.excludedUids.push(q._uid)
 }
 
-/** 是否还要显示「确认本题」；考试和背题都没有这个动作。 */
+/** 是否还要显示「确认本题」；考试、背题与完形填空都没有这个动作。 */
 export function needsQuestionConfirmation(q: Question): boolean {
   if (exam.settings.mode === 'exam' || exam.settings.mode === 'recite') return false
+  if (isClozeQuestion(q)) return false
   if (exam.confirmed[q._uid]) return false
   if (exam.batchMode) return false
   return exam.settings.confirmEachQuestion || (isImmediateReveal() && !isAutoJudgedChoice(q))
@@ -547,10 +606,11 @@ export function needsBatchConfirmation(q: Question): boolean {
   return isBatchLast(q)
 }
 
-/** 当前题是否可显示答案/解析。即时模式也必须先作答或确认，不能直接泄题。 */
+/** 当前题是否可显示答案/解析。即时模式也必须先作答或确认，不能直接泄题；完形填空交卷前不揭示。 */
 export function canShowAnswer(q: Question): boolean {
   if (exam.settings.mode === 'exam') return false
   if (exam.settings.mode === 'recite') return true
+  if (isClozeQuestion(q)) return exam.submitted
   if (isImmediateReveal()) return !!exam.confirmed[q._uid]
   return canReveal(exam.settings, !!exam.confirmed[q._uid])
 }
@@ -571,6 +631,7 @@ function judgeCurrentQuestion(q: Question): ExamResult | null {
 
 /** 练习/复习的「确认本题」：确认后才揭示答案，并单独判这一题。 */
 export function confirmQuestion(q: Question): ExamResult | null {
+  if(isClozeQuestion(q)&&!exam.submitted)return null
   if (!needsQuestionConfirmation(q)) return exam.confirmedResults[q._uid] ?? null
   exam.confirmed[q._uid] = true
   return judgeCurrentQuestion(q)
@@ -578,6 +639,7 @@ export function confirmQuestion(q: Question): ExamResult | null {
 
 /** 单选 / 判断点选项后的即时判题；同一题只判一次，也不允许判后改选。 */
 export function judgeChoiceImmediately(q: Question): ExamResult | null {
+  if(isClozeQuestion(q)&&!exam.submitted)return null
   if (!isAutoJudgedChoice(q) || exam.confirmed[q._uid]) {
     return exam.confirmedResults[q._uid] ?? null
   }
@@ -631,6 +693,9 @@ export function currentExamElapsedSec(now = Date.now()): number {
   return Math.max(0, exam.elapsedSec + Math.round((now - activeStart) / 1000))
 }
 
+export function gapScratchFor(q:Question):GapScratch|undefined{const proj=sevenGapProjection(q);const gid=questionGidOf(q);if(!proj||!gid)return undefined;return validGapScratch(proj,exam.gapDrafts[gid])}
+export function updateGapScratch(q:Question,value:GapScratch){const proj=sevenGapProjection(q);const gid=questionGidOf(q);if(proj&&gid&&!exam.submitted)exam.gapDrafts={...exam.gapDrafts,[gid]:validGapScratch(proj,value)}}
+export function restoreGapScratch(draft:ExamDraft){exam.gapDrafts={};if(draft.sessionId!==exam.sessionId||draft.paperGid!==exam.paperGid||draft.sheetKey!==exam.sheetKey||!draft.questionIdentities?.length)return;for(const q of exam.questions){const gid=questionGidOf(q),proj=sevenGapProjection(q);if(gid&&proj&&draft.questionIdentities.some(x=>x.uid===q._uid&&x.gid===gid)&&draft.gapDrafts?.[gid]?.fingerprint===proj.fingerprint)exam.gapDrafts[gid]=validGapScratch(proj,draft.gapDrafts[gid])}}
 export function draftSnapshot(): ExamDraft {
   return {
     sessionId: exam.sessionId,
@@ -639,6 +704,7 @@ export function draftSnapshot(): ExamDraft {
     title: exam.title,
     startedAt: exam.startedAt,
     answers: JSON.parse(JSON.stringify(exam.answers)) as Record<number, ExamResponse>,
+    gapDrafts: JSON.parse(JSON.stringify(exam.gapDrafts)),
     position: exam.position,
     updatedAt: Date.now(),
     questions: JSON.parse(JSON.stringify(exam.questions)),
@@ -686,6 +752,7 @@ function normalizeDraftAnswer(raw: unknown): ExamResponse {
       ? Object.fromEntries(Object.entries(src.pairs).map(([k, v]) => [k, String(v ?? '')]))
       : {},
     order: Array.isArray(src.order) ? src.order.map((x) => String(x ?? '')) : [],
+    ...(typeof src.scratch === 'string' ? { scratch: src.scratch } : {}),
   }
 }
 
@@ -792,6 +859,7 @@ export async function restoreExamDraft(): Promise<boolean> {
       const saved = draft.answers[q._uid]
       if (saved) exam.answers[q._uid] = saved
     }
+    restoreGapScratch(draft)
     exam.position = draft.position
     exam.startedAt = draft.startedAt || exam.startedAt
     return true
@@ -883,33 +951,39 @@ const normalizeJudgeKey = (key: string): string => {
   }
 }
 
-function normalizeText(raw: string, ignoreCase = true): string {
+/**
+ * 文本归一：全角转半角、去空白；`ignorePunctuation` 时再去标点。
+ * 大小写与标点两个口径互不影响：不区分大小写但保留标点时只做大写折叠。
+ */
+function normalizeText(raw: string, ignoreCase = true, ignorePunctuation = true): string {
   let out = ''
   const s = ignoreCase ? raw.toLowerCase() : raw
-  for (const ch of s) {
-    const code = ch.codePointAt(0) ?? 0
-    if (code >= 0xff01 && code <= 0xff5e) out += String.fromCharCode(code - 0xfee0)
-    else if (ch === '\u3000' || /\s/.test(ch)) continue
-    else if ('，。！？；：、,.!?;:()（）【】[]<>《》"\'“”‘’~-_—'.includes(ch)) continue
+  for (const ch of normalizeWidth(s)) {
+    if (/\s/.test(ch)) continue
+    else if (ignorePunctuation && '，。！？；：、,.!?;:()（）【】[]<>《》"\'“”‘’~-_—'.includes(ch)) continue
     else out += ch
   }
   return out
 }
 
 function matchesText(actual: string, accepted: string, spec: Record<string, unknown>): boolean {
-  if (spec.caseSensitive === true) {
-    const a = spec.ignorePunctuation ? normalizeText(actual, false) : actual.trim()
-    const e = spec.ignorePunctuation ? normalizeText(accepted, false) : accepted.trim()
-    return a === e
-  }
-  return normalizeText(actual) === normalizeText(accepted)
+  const ignoreCase = spec.caseSensitive !== true
+  // 默认忽略标点；只有显式 ignorePunctuation:false 才让标点参与比较。
+  const ignorePunctuation = spec.ignorePunctuation !== false
+  if (!ignoreCase && !ignorePunctuation) return actual.trim() === accepted.trim()
+  return normalizeText(actual, ignoreCase, ignorePunctuation)
+    === normalizeText(accepted, ignoreCase, ignorePunctuation)
 }
 
 interface ParsedNumber { value: number; unit: string }
 
+function normalizeWidth(raw: string): string {
+  return raw.replace(/[\u3000]/g, ' ').replace(/[\uff01-\uff5e]/g, (ch) =>
+    String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+}
+
 function parseNumber(raw: string): ParsedNumber | null {
-  const normalized = raw.replace(/[\u3000]/g, ' ').replace(/[\uff01-\uff5e]/g, (ch) =>
-    String.fromCharCode(ch.charCodeAt(0) - 0xfee0)).trim()
+  const normalized = normalizeWidth(raw).trim()
   if (!normalized) return null
   if (/nan|infinity|∞/i.test(normalized)) return null
   const fraction = /^([+-]?\d+(?:\.\d+)?)\s*\/\s*([+-]?\d+(?:\.\d+)?)$/.exec(normalized)
@@ -943,11 +1017,17 @@ function numberMatches(actual: ParsedNumber, expected: ParsedNumber, spec: Recor
 }
 
 function unitMatches(actual: string, spec: Record<string, unknown>): boolean {
-  const normalizeUnit = (raw: string) => raw.replace(/[\u3000]/g, ' ').trim().toLowerCase().replace(/\s+/g, '')
+  const normalizeUnit = (raw: string) => normalizeWidth(raw).trim().toLowerCase().replace(/\s+/g, '')
   const expected = normalizeUnit(String(spec.unit ?? ''))
   if (!expected) return !actual.trim() || spec.unitRequired !== true
+  const mine = normalizeUnit(actual)
+  // 可选单位允许省略；必填单位缺单位即不匹配；错误单位两种模式都拒绝。
+  if (!mine) return spec.unitRequired !== true
   const aliases = specObject(spec.unitAliases) ?? {}
-  const mapped = normalizeUnit(String(aliases[normalizeUnit(actual)] ?? actual))
+  let mapped = mine
+  for (const [alias, target] of Object.entries(aliases)) {
+    if (typeof target === 'string' && normalizeUnit(alias) === mine) mapped = normalizeUnit(target)
+  }
   return mapped === expected
 }
 
@@ -1023,7 +1103,8 @@ export function judgeOne(q: Question, resp: ExamResponse, policy: JudgePolicy = 
 
   if (!answered) return base()
 
-  switch (q.type) {
+  // Wire judge and UI truefalse share grading semantics; retain the original q in the result/snapshot.
+  switch (isJudgeQuestionType(q.type) ? 'truefalse' : q.type) {
     case 'single':
     case 'multi':
     case 'uncertain': {

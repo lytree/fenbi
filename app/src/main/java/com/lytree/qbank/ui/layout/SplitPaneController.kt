@@ -56,7 +56,9 @@ class SplitPaneController(
     /** 左栏「弹出材料」：半栏宽看不清表格 / 图表时弹到整页看 */
     private val onOpenFullMaterial: (String) -> Unit,
     /** 分屏显隐：打开时页面要把列表 / 分页器藏起来，收起时按当前题还原 */
-    private val onVisibilityChanged: (Boolean) -> Unit
+    private val onVisibilityChanged: (Boolean) -> Unit,
+    // Opt-in only for the ordinary English attempt; review/other subjects retain their existing behavior.
+    private val readingKey: (Question) -> String = { "" }
 ) {
 
     /** 分屏用到的视图。两页 id 相同，构造时按各自的 binding 传进来。 */
@@ -99,6 +101,29 @@ class SplitPaneController(
     private var groupStartIndex = 0
     private var pager: ViewPager2? = null
     private val questionMotion = QuestionSwitchMotion { inkOverlay.invalidate() }
+
+    private var activeReadingKey = ""
+    private var readingEpoch = 0
+    private var readingRestorePending = false
+    private var pendingReadingKey: String? = null
+    private fun keyFor(question: Question?): String =
+        question?.takeIf { it.material == group.firstOrNull()?.material }?.let(readingKey).orEmpty()
+
+    fun rememberMaterialReading() {
+        if (isOpen && !readingRestorePending && activeReadingKey.isNotEmpty())
+            MaterialReadingStore.save(ctx, activeReadingKey, views.materialScroll.scrollY)
+    }
+    private fun switchReadingQuestion(q: Question?) {
+        val next = keyFor(q)
+        if (readingRestorePending) {
+            // Same passage remains visible; associate the latest selected question after layout.
+            pendingReadingKey = next
+            return
+        }
+        if (next == activeReadingKey) return
+        rememberMaterialReading()
+        activeReadingKey = next
+    }
 
     private var motionEpoch = 0
     private var locateEpoch = 0
@@ -152,13 +177,14 @@ class SplitPaneController(
         pages = structure().groups.filter { it.questions.isNotEmpty() }
         val page = pages.indexOfFirst { g -> g.questions.any { it.id == q.id } }
             .takeIf { it >= 0 } ?: 0
+        if (isOpen) rememberMaterialReading()
         isOpen = true
         applyGroup(pages.getOrNull(page))
         setCurrentIndex(questions().indexOfFirst { it.id == q.id }.takeIf { it >= 0 } ?: currentIndex())
         refreshProgress()
         // 先把分屏放上屏：材料按真实栏宽排版（表格列宽靠宽度算），隐藏时宽度是 0
         onVisibilityChanged(true)
-        renderMaterial()
+        renderMaterial(questions().getOrNull(currentIndex()))
         setupPager(page)
         locateAfterLayout(currentIndex())
         // 左栏材料底色 / 标签 / 手柄：打开时按当前日夜刷一次（收起期间改过日夜也跟得上）
@@ -172,6 +198,11 @@ class SplitPaneController(
     /** 收起材料：还原成原来的浏览版式，停在分屏里正在看的那道题 */
     fun close() {
         if (!isOpen) return
+        rememberMaterialReading()
+        readingEpoch++
+        readingRestorePending = false
+        activeReadingKey = ""
+        pendingReadingKey = null
         isOpen = false
         cancelQuestionMotion()
         pendingIndex = null
@@ -217,8 +248,9 @@ class SplitPaneController(
                 val target = pages.getOrNull(position) ?: return
                 // 初始化和程序跳题已设置目标组，只有手动翻组才定位到组首。
                 if (target.startIndex == groupStartIndex) return
+                rememberMaterialReading()
                 applyGroup(target)
-                renderMaterial()
+                renderMaterial(target.questions.firstOrNull())
                 // Native ViewPager2 gesture already provides motion on the right side.
                 showQuestion(target.startIndex, animate = false)
             }
@@ -333,11 +365,12 @@ class SplitPaneController(
         val page = pages.indexOfFirst { it.contains(index) }
         if (page < 0) return
         cancelQuestionMotion()
+        if (page != activePager.currentItem) rememberMaterialReading() else switchReadingQuestion(questions().getOrNull(index))
         setCurrentIndex(index)
         if (page != activePager.currentItem) {
             applyGroup(pages[page])
             activePager.setCurrentItem(page, false)
-            renderMaterial()
+            renderMaterial(questions().getOrNull(currentIndex()))
         }
         refreshProgress()
         onQuestionChanged(index)
@@ -396,8 +429,9 @@ class SplitPaneController(
         if (!isOpen) return
         cancelQuestionMotion()
         applyColors()
+        rememberMaterialReading()
         adapter?.notifyDataSetChanged()
-        renderMaterial()
+        renderMaterial(questions().getOrNull(currentIndex()))
         locateAfterLayout(currentIndex())
     }
 
@@ -533,6 +567,7 @@ class SplitPaneController(
             if (child.top <= line) index = (child.tag as? SheetCard)?.index ?: index
         }
         if (index < 0 || index == currentIndex()) return
+        switchReadingQuestion(questions().getOrNull(index))
         setCurrentIndex(index)
         refreshProgress()
         onQuestionChanged(currentIndex())
@@ -548,7 +583,12 @@ class SplitPaneController(
 
     // ---------------- 材料 / 中缝 ----------------
 
-    private fun renderMaterial() {
+    private fun renderMaterial(question: Question?) {
+        activeReadingKey = keyFor(question)
+        pendingReadingKey = null
+        val token = ++readingEpoch
+        val key = activeReadingKey
+        readingRestorePending = key.isNotEmpty()
         MaterialRenderer.render(
             ctx,
             views.materialContent,
@@ -558,6 +598,14 @@ class SplitPaneController(
         )
         if (views.materialPadNavBar) views.materialContent.applyNavBarBottomPadding()
         views.materialScroll.scrollTo(0, 0)
+        if (key.isNotEmpty()) views.materialScroll.doOnPreDraw {
+            if (isOpen && token == readingEpoch && activeReadingKey == key) {
+                views.materialScroll.scrollTo(0, MaterialReadingStore.load(ctx, key))
+                readingRestorePending = false
+                pendingReadingKey?.let { activeReadingKey = it }
+                pendingReadingKey = null
+            }
+        }
     }
 
     /**

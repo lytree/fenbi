@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  RESPONSE_KINDS,
   answerBlankCount,
+  isLongTextKind,
   joinAnswerBlanks,
   gradingSpecIssues,
   itemsToSpec,
@@ -69,6 +71,24 @@ describe('response spec validation', () => {
     expect(text).toContain('toleranceAbs')
   })
 
+  it('accepts handwriting and subjective as long-text kinds (three-end union)', () => {
+    for (const kind of ['longText', 'handwriting', 'subjective']) {
+      const issues = responseSpecIssues({ kind }, { type: 'subjective', answer: '' })
+      expect(issues.some((i) => i.message.includes('kind 非法'))).toBe(false)
+      expect(isLongTextKind(kind)).toBe(true)
+    }
+    expect(isLongTextKind('blanks')).toBe(false)
+    expect(RESPONSE_KINDS).toContain('handwriting')
+    expect(RESPONSE_KINDS).toContain('subjective')
+  })
+
+  it('rejects non-boolean hardMax and accepts boolean values', () => {
+    const bad = responseSpecIssues({ kind: 'longText', hardMax: 'yes' }, { type: 'subjective', answer: '' })
+    expect(bad.map((i) => i.message).join('\n')).toContain('hardMax 必须是布尔值')
+    const ok = responseSpecIssues({ kind: 'longText', hardMax: true }, { type: 'subjective', answer: '' })
+    expect(ok.some((i) => i.message.includes('hardMax'))).toBe(false)
+  })
+
   it('checks blankIds against expectedCount and answer blanks', () => {
     const issues = responseSpecIssues({
       kind: 'blanks', expectedCount: 3, blankIds: ['b1', 'b1'],
@@ -84,6 +104,24 @@ describe('response spec validation', () => {
       kind: 'order', expectedCount: 2, fragments: [{ id: 'F1', text: '一' }, { id: 'F2', text: '二' }],
     }, q).map((i) => i.message).join('\n')
     expect(issues).toContain('F9')
+  })
+
+  it('校验 countUnit / gridPaper / gridCols 并提示无意义组合', () => {
+    const base = { type: 'subjective' as const, answer: '' }
+    const bad = responseSpecIssues({
+      kind: 'longText', countUnit: 'sentences', gridPaper: 'yes', gridCols: 50,
+    }, base).map((i) => i.message).join('\n')
+    expect(bad).toContain('countUnit 非法')
+    expect(bad).toContain('gridPaper 必须是布尔值')
+    expect(bad).toContain('gridCols 必须是 10–40 的整数')
+
+    const wordsGrid = responseSpecIssues({ kind: 'longText', countUnit: 'words', gridPaper: true, gridCols: 25 }, base)
+    expect(wordsGrid.some((i) => i.message.includes('按词计数时不显示作文格纸'))).toBe(true)
+    expect(wordsGrid.some((i) => i.level === 'error')).toBe(false)
+
+    expect(responseSpecIssues({ kind: 'longText', gridPaper: true, gridCols: 25 }, base)).toEqual([])
+    const wrongKind = responseSpecIssues({ kind: 'blanks', gridPaper: true }, { type: 'fill', answer: '甲' })
+    expect(wrongKind.some((i) => i.message.includes('作文格纸仅用于长文'))).toBe(true)
   })
 })
 

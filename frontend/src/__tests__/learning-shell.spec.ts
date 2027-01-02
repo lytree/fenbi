@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   learningRoute, openLearningCalc, openLearningLibrary, openLearningRecite, openLearningReport,
-  openLearningStudy, readLearningRoute, writeLearningRoute,
+  openLearningStudy, readLearningRoute, writeLearningRoute, openLearningEssay,
 } from '../features/learning/learning-shell'
 
 function reset() {
@@ -15,6 +15,18 @@ function reset() {
 describe('学习端路由', () => {
   beforeEach(reset)
 
+  it('严格计时从题卷行进入，刷新保留准确卷标识且普通列表不带该参数',()=>{
+    openLearningEssay('',false,'paper-2')
+    expect(window.location.search).toBe('?view=essay&paper=paper-2')
+    readLearningRoute(window.location.search)
+    expect(learningRoute.essayPaperGid).toBe('paper-2')
+    openLearningEssay('attempt-1',false,learningRoute.essayPaperGid)
+    expect(window.location.search).toBe('?view=essay&record=attempt-1&paper=paper-2')
+    openLearningLibrary('papers')
+    expect(window.location.search).toBe('?tab=papers')
+    readLearningRoute('?view=essay')
+    expect(learningRoute.essayPaperGid).toBe('')
+  })
   it('解析学习中心与背诵深链', () => {
     readLearningRoute('?view=study&st=review')
     expect(learningRoute.view).toBe('study')

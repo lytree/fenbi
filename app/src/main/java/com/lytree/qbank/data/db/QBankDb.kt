@@ -18,6 +18,7 @@ import com.lytree.qbank.data.model.ProgressAnswerEnvelope
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
 import com.lytree.qbank.data.model.ResponseSpec
+import com.lytree.qbank.data.model.TaskKind
 import com.lytree.qbank.data.model.ReviewStatus
 import com.lytree.qbank.data.model.GradingSpec
 import com.lytree.qbank.data.model.SessionHeader
@@ -5836,6 +5837,10 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     fun getRecord(id: Long, useSnapshot: Boolean = true): ExamRecord? {
         val base = recordById(id) ?: return null
         val frozen = if (useSnapshot) sessionQuestions(id).associateBy { it.id } else emptyMap()
+        val locallyFrozen = useSnapshot && base.status == STATUS_DONE && base.submittedAt > 0L &&
+            base.serverRev == 0 && base.hasQuestionSnapshot && base.contentFingerprint.isNotBlank() &&
+            base.scope !in setOf("essay", "math-timed-v1") &&
+            sessionHeader(id)?.sourceKey?.let { it !in setOf("private-paper", "math-timed-v1") } == true
         val results = ArrayList<com.lytree.qbank.data.model.AnswerResult>()
         readableDatabase.rawQuery(
             """SELECT q.*, ra.user_answer, ra.answer_json, ra.earned, ra.correct,
@@ -5916,6 +5921,10 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                         answerRev = c.getInt(c.getColumnIndexOrThrow("answer_rev")),
                         serverRev = c.getInt(c.getColumnIndexOrThrow("server_rev")),
                         position = c.getInt(c.getColumnIndexOrThrow("position")),
+                        // A remote session_items trigger can populate from current bank content without
+                        // per-item proof. Only locally completed, genuinely frozen rows qualify here.
+                        verifiedFrozenQuestion = locallyFrozen && frozen.containsKey(q.id) &&
+                            (q.type == QuestionType.FILL || (q.type == QuestionType.SUBJECTIVE && ResponseSpec.fromJson(q.responseJson)?.taskKind == TaskKind.TRANSLATION)),
                     )
                 )
             }

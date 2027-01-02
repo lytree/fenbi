@@ -1,4 +1,5 @@
 import { computed, defineComponent, ref, watch } from 'vue'
+import { usePanelFocus } from '../../shared/ui/panel-focus'
 import type { PropType } from 'vue'
 import { moveSheetToSet, ui, PROFILE_LABEL, setSheetConfig, setSheetMetadata, setSheetProfile, state } from '../../store'
 import { PAPER_KINDS, PAPER_KIND_LABEL, PAPER_PROFILES } from '../../types'
@@ -27,8 +28,11 @@ export default defineComponent({
   props: {
     index: { type: Number, required: true },
     onClose: { type: Function as PropType<() => void>, required: true },
+    returnFocus: { type: Function as PropType<() => HTMLElement | null | undefined> },
   },
   setup(props) {
+    const drawerRef = ref<HTMLElement | null>(null)
+    usePanelFocus(drawerRef, props.onClose, () => !!ui.modal, props.returnFocus)
     const targetId = ref(0)
     const sheet = computed(() => state.paper?.sheets[props.index] ?? null)
     const configOf = (): SpecObject => {
@@ -85,11 +89,11 @@ export default defineComponent({
 
       return (
         <div class="drawer-mask" onClick={(e) => { if (e.target === e.currentTarget) props.onClose() }}>
-          <aside class={['drawer', s.profile === 'SHENLUN' && 'essay-config-drawer']} role="dialog" aria-label={`${s.name} 的卷配置`}>
+          <aside ref={drawerRef} class={['drawer', s.profile === 'SHENLUN' && 'essay-config-drawer']} role="dialog" aria-modal="true" tabindex={-1} aria-label={`${s.name} 的卷配置`}>
             <div class="drawer-head">
               <b>卷配置</b>
               <span class="mini-hint">{s.name}</span>
-              <button class="icon-btn" title="关闭" onClick={props.onClose}>×</button>
+              <button class="icon-btn" title="关闭" aria-label="关闭卷配置" data-panel-initial="" onClick={props.onClose}>×</button>
             </div>
 
             <div class="drawer-body">
@@ -203,6 +207,19 @@ export default defineComponent({
                     </select>
                   </label>
                   <label class="spec-field">
+                    <span>计数单位 countUnit</span>
+                    <select
+                      class="field"
+                      value={typeof config.value.countUnit === 'string' ? config.value.countUnit : 'chars'}
+                      onChange={(e) => patch({
+                        countUnit: (e.target as HTMLSelectElement).value === 'words' ? 'words' : undefined,
+                      })}
+                    >
+                      <option value="chars">按字（默认）</option>
+                      <option value="words">按英文词（英语卷）</option>
+                    </select>
+                  </label>
+                  <label class="spec-field">
                     <span>默认时长（分钟）</span>
                     <input
                       class="field"
@@ -255,7 +272,7 @@ export default defineComponent({
                 <div class="spec-section-head"><b>未知配置项</b><span class="mini-hint">原样保留</span></div>
                 <div class="mini-hint">
                   {Object.keys(config.value).filter((key) =>
-                    !['charCount', 'hardMax', 'materialLayout', 'allowHandwriting', 'calculator', 'scratch',
+                    !['charCount', 'countUnit', 'hardMax', 'materialLayout', 'allowHandwriting', 'calculator', 'scratch',
                       'durationMin', 'totalScore', 'note'].includes(key),
                   ).join('、') || '暂无'}
                 </div>

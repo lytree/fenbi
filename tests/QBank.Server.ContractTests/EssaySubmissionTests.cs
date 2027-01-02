@@ -61,7 +61,7 @@ public sealed class EssaySubmissionTests
             for(var i=1;i<=4;i++)db.Questions.Add(new Question{Gid="q"+i,PaperGid="paper",Position=i-1,Type="subjective",Score=20,Stem="Synthetic "+i});
             await db.SaveChangesAsync();
             var p=await db.Papers.SingleAsync();rev=p.Rev;contentRev=p.ContentRev;
-            configQuestions=(await db.Questions.OrderBy(q=>q.Position).ToListAsync()).Select(q=>new C.Question(q.Gid,q.Rev,"summary",["m1"],0,300,2000)).ToArray();
+            configQuestions=(await db.Questions.OrderBy(q=>q.Position).ToListAsync()).Select(q=>new C.Question(q.Gid,q.Rev,q.Position==0?"application":"summary",["m1"],0,300,2000,FormatHint:q.Position==0?"通知标题、正文、落款、日期":null)).ToArray();
             token=(await Accounts.IssueTokenAsync(db,"owner",Api.Now())).AccessToken;otherToken=(await Accounts.IssueTokenAsync(db,"other",Api.Now())).AccessToken;
         }
         var clock=new TestClock(Api.Now());
@@ -107,6 +107,7 @@ public sealed class EssaySubmissionTests
         Assert.Equal(1,(await Json(await owner.PutAsJsonAsync(Draft(sim,"q3"),Text("Mixed text"))))["draftRev"]!.GetValue<int>());
         var drafts=await Json(await owner.GetAsync(route+"/"+sim+"/drafts"));
         Assert.Equal(2,drafts["drafts"]!.AsArray().Count);
+        Assert.Equal("通知标题、正文、落款、日期",drafts["questions"]![0]!["formatHint"]!.GetValue<string>());
         Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync(route+"/"+sim+"/drafts")).StatusCode);
         using var img=new SKBitmap(64,40);img.Erase(SKColors.Purple);using var png=img.Encode(SKEncodedImageFormat.Png,90);
         var bytes=png.ToArray();
@@ -130,6 +131,8 @@ public sealed class EssaySubmissionTests
         Assert.Equal(2,(await Json(await owner.PutAsJsonAsync(Draft(sim,"q1"),Text("Last valid text",1))))["draftRev"]!.GetValue<int>());
         Assert.Equal(HttpStatusCode.Conflict,(await Upload("q3","late-page",2,2,1)).StatusCode);
         var done=await Json(await owner.PostAsJsonAsync(Submit(sim),Confirm()));
+        var frozenView=await Json(await owner.GetAsync(route+"/"+sim+"/drafts"));
+        Assert.Equal("通知标题、正文、落款、日期",frozenView["questions"]![0]!["formatHint"]!.GetValue<string>());
         Assert.True(done["submitted"]!.GetValue<bool>());Assert.Equal("submitted",done["state"]!.GetValue<string>());
         Assert.Equal(deadline,done["lockedAt"]!.GetValue<long>());Assert.Equal(3,done["revision"]!.GetValue<int>());
         Assert.Equal(4,done["answers"]!.AsArray().Count);

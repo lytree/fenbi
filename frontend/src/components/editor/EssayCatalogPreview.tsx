@@ -9,9 +9,9 @@ type Attempt={recordGid:string;paperGid:string;name:string;mode:string;state:str
 type Catalog={papers:Paper[];attempts:Attempt[];serverNow:number}
 type Start={paperGid:string;publishedRevision:number;clientStartId:string;mode:string;questionGids:string[]}
 export default defineComponent({
- name:'EssayCatalogPreview',props:{access:{type:String as PropType<EssayAccess>,default:'editor'},initialRecordGid:{type:String,default:''},onRecordChange:Function},
+ name:'EssayCatalogPreview',props:{access:{type:String as PropType<EssayAccess>,default:'editor'},initialRecordGid:{type:String,default:''},initialPaperGid:{type:String,default:''},onRecordChange:Function},
  setup(p){
-  const catalog=ref<Catalog|null>(null),selected=ref(''),mode=ref('simulation'),ids=ref<string[]>([]),record=ref(p.initialRecordGid),busy=ref(false),error=ref(''),pending=ref<Start|null>(null)
+  const catalog=ref<Catalog|null>(null),selected=ref(p.initialPaperGid),mode=ref('simulation'),ids=ref<string[]>([]),record=ref(p.initialRecordGid),busy=ref(false),error=ref(''),pending=ref<Start|null>(null)
   const queueAvailable=ref(false)
   const stats=ref<{modes:{mode:string;attempts:number;submitted:number;active:number}[];summary:{mode:string;questions:number;pending:number;confirmed:number;confirmedScore:number;confirmedFull:number;full:number}[]}|null>(null)
   const paper=computed(()=>catalog.value?.papers.find(p=>p.paperGid===selected.value))
@@ -20,10 +20,11 @@ export default defineComponent({
   const api=<T,>(path:string,body?:Start)=>essayRequest<T>(session(),p.access,path,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined)
   const run=async(fn:()=>Promise<void>)=>{if(busy.value)return;busy.value=true;error.value=''
    try{await fn()}catch(e){if(p.access==='client'&&e instanceof ServerRequestError&&[401,403,503].includes(e.status)){catalog.value=null;stats.value=null;queueAvailable.value=false}error.value=e instanceof Error?e.message:'操作失败'}finally{busy.value=false}}
-  const reload=async()=>{catalog.value=await api<Catalog>('/catalog');if(p.access==='client'){stats.value=await api<NonNullable<typeof stats.value>>('/statistics');queueAvailable.value=(await essayCapability(session()))?.recitationQueue===true};if(!paper.value&&!pending.value){selected.value=catalog.value.papers[0]?.paperGid??'';ids.value=[]}}
+  const reload=async()=>{catalog.value=await api<Catalog>('/catalog');if(p.access==='client'){stats.value=await api<NonNullable<typeof stats.value>>('/statistics');queueAvailable.value=(await essayCapability(session()))?.recitationQueue===true};if(!paper.value&&!pending.value){selected.value=p.initialPaperGid?'':catalog.value.papers[0]?.paperGid??'';ids.value=[]}}
   onMounted(()=>void run(async()=>{try{const x=sessionStorage.getItem(key());if(x)pending.value=JSON.parse(x) as Start}catch{}await reload()}))
   const open=(id:string)=>{record.value=id;p.onRecordChange?.(id);if(!id)void run(reload)}
   watch(()=>p.initialRecordGid,id=>{if(record.value!==id){record.value=id;if(!id)void run(reload)}})
+  watch(()=>p.initialPaperGid,id=>{if(id&&!pending.value){selected.value=id;ids.value=[];if(catalog.value&&!paper.value)selected.value=''}})
   const start=()=>void run(async()=>{
    if(!pending.value){const p=paper.value;if(!p||(mode.value==='practice'&&!ids.value.length))return
     pending.value={paperGid:p.paperGid,publishedRevision:p.publishedRevision,clientStartId:crypto.randomUUID(),mode:mode.value,questionGids:mode.value==='simulation'?[]:[...ids.value]}
@@ -38,6 +39,7 @@ export default defineComponent({
     <button class="ghost sm" disabled={busy.value} onClick={()=>void run(reload)}>刷新目录</button>
     {stats.value?<section class="spec-section essay-stats"><b>专项成绩统计</b><div>{["practice","simulation"].map(mode=>{const a=stats.value!.modes.find(x=>x.mode===mode),g=stats.value!.summary.find(x=>x.mode===mode);return <article key={mode}><b>{mode==="practice"?"专项练习":"整卷模拟"}</b><p>尝试 {a?.attempts??0} · 已交卷 {a?.submitted??0} · 待复核 {g?.pending??0}</p><p>人工已确认 {g?.confirmed??0} 题 · 已确认分 {g?.confirmedScore??0}/{g?.confirmedFull??0}</p></article>})}</div></section>:null}{queueAvailable.value?<EssayRecitationQueue onOpenRecord={open}/>:null}{catalog.value?<><section class="spec-section"><b>选择已发布配置</b>
       <select class="field" aria-label="申论试卷" disabled={!!pending.value} value={selected.value} onChange={e=>{selected.value=(e.target as HTMLSelectElement).value;ids.value=[]}}>
+       {!paper.value&&!pending.value?<option value="" disabled>所选试卷配置不可用，请选择已发布试卷</option>:null}
        {catalog.value.papers.map(p=><option value={p.paperGid}>{p.name} · 配置 v{p.publishedRevision}</option>)}</select>
       <label>训练方式<select class="field" disabled={!!pending.value} value={mode.value} onChange={e=>mode.value=(e.target as HTMLSelectElement).value}>
        <option value="simulation">整卷模拟（严格限时）</option><option value="practice">专项练习（自选题目）</option></select></label>

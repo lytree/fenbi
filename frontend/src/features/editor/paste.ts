@@ -24,7 +24,7 @@ const TYPE_BY_NAME: Record<string, QuestionType> = {
  * 分块：有「1.」这种编号就按编号切；没有就按空行切（所以题与题之间空一行是保底写法）。
  * 没有选项的块直接丢掉——当前 App 只答选择题，导进去也是白导。
  */
-export function parsePasted(text: string): Question[] {
+export function parsePasted(text: string, preview = false): Question[] {
   const lines = text.replace(/\r/g, '').split('\n')
   const isNumbered = (line: string) => /^\s*\d{1,3}\s*[.、)）]\s*\S/.test(line)
   const hasNumber = lines.some(isNumbered)
@@ -53,10 +53,10 @@ export function parsePasted(text: string): Question[] {
     if (buf.length) chunks.push(buf)
   }
 
-  return chunks.map(parseChunk).filter((q): q is Question => q !== null)
+  return chunks.map(chunk=>parseChunk(chunk,preview)).filter((q): q is Question => q !== null)
 }
 
-function parseChunk(lines: string[]): Question | null {
+function parseChunk(lines: string[], preview: boolean): Question | null {
   const stem: string[] = []
   const material: string[] = []
   const analysis: string[] = []
@@ -64,6 +64,7 @@ function parseChunk(lines: string[]): Question | null {
   let mode: 'stem' | 'material' | 'analysis' | 'option' | 'answer' = 'stem'
   let answerRaw = ''
   let typeHint = ''
+  let score = ''
 
   for (const raw of lines) {
     const line = raw.trim()
@@ -82,6 +83,10 @@ function parseChunk(lines: string[]): Question | null {
       typeHint = m[1].trim()
       continue
     }
+    if ((m = line.match(/^[【\[]?\s*分值\s*[】\]]?\s*[:：]\s*(.*)$/))) {
+      score=m[1].trim()
+      continue
+    }
     if ((m = line.match(/^[（(]?\s*([A-Ha-h])\s*[.、．)）]\s*(.*)$/))) {
       mode = 'option'
       options.push({ key: m[1].toUpperCase(), text: m[2] })
@@ -98,15 +103,16 @@ function parseChunk(lines: string[]): Question | null {
       continue
     }
 
-    if (mode === 'option' && options.length) options[options.length - 1].text += `\n${line}`
+    if (mode === 'answer' && (typeHint.includes("主观")||typeHint.includes("简答"))) answerRaw += "\n"+line
+    else if (mode === 'option' && options.length) options[options.length - 1].text += `\n${line}`
     else if (mode === 'analysis') analysis.push(line)
     else if (mode === 'material') material.push(line)
     else stem.push(line)
   }
 
   const stemText = stem.join('\n').trim()
-  if (!stemText) return null
-  if (!options.length) return null
+  if (!stemText && !preview) return null
+  if (!options.length && !preview) return null
 
   const letters = Array.from(new Set((answerRaw.toUpperCase().match(/[A-H]/g) || []))).sort()
   const hinted = TYPE_BY_NAME[typeHint]
@@ -123,14 +129,14 @@ function parseChunk(lines: string[]): Question | null {
     images: '',
     stem: stemText,
     options,
-    answer: letters.join(','),
+    answer: ['single','multi','uncertain'].includes(type)?letters.join(','):answerRaw,
     analysis: analysis.join('\n').trim(),
     knowledge: '',
     difficulty: '',
     region: '',
     source: '',
     year: '',
-    score: '',
+    score,
     keywords: '',
     optionLayout: '',
     _issues: null,

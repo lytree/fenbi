@@ -6,15 +6,23 @@ namespace QBank.Server.Endpoints.Support;
 /// <summary>持久队列：请求仅入队；服务关闭时执行中的任务不会静默重发。重试需用户触发。</summary>
 public sealed class AiGradingWorker(IServiceScopeFactory scopes, IHttpClientFactory clients, IConfiguration config) : BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    public override async Task StartAsync(CancellationToken cancellationToken)
     {
+        // The hosts initialize the schema first and start services in registration order.
+        // Finish recovery before the queue poller and later expiry workers can start. Failure
+        // remains a startup failure; interrupted requests are never silently replayed.
         using (var initial = scopes.CreateScope())
         {
             var db = initial.ServiceProvider.GetRequiredService<QBankDbContext>();
             await db.AiGradingJobItems.Where(x => x.State == "running" || x.State == "queued").ExecuteUpdateAsync(x =>
                 x.SetProperty(y => y.State, "interrupted").SetProperty(y => y.ErrorCode,"SERVER_RESTART")
-                    .SetProperty(y => y.UpdatedAt,Api.Now()), stoppingToken);
+                    .SetProperty(y => y.UpdatedAt,Api.Now()), cancellationToken);
         }
+        await base.StartAsync(cancellationToken);
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
         while (!stoppingToken.IsCancellationRequested)
         {
             try

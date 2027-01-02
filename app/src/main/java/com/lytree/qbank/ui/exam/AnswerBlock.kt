@@ -59,8 +59,7 @@ object AnswerBlock {
         snapshotCompatible: Boolean = true,
         fontScale: Float = 1f,
     ) {
-        val judged = Judge.judge(q, userAnswer, policy)
-        val r = savedResult ?: judged
+        val r = savedResult ?: Judge.judge(q, userAnswer, policy)
         AnswerSummary.bind(b.summary, q, userAnswer, r, night, displayCorrectAnswer, displayUserAnswer, fontScale)
         val ctx = b.root.context
         val density = ctx.resources.displayMetrics.density
@@ -71,8 +70,17 @@ object AnswerBlock {
             setColor(android.graphics.Color.TRANSPARENT)
         }
         bindStats(b, stats, night)
+        // Present only the same locally verified frozen answer, never a caller's current-bank q.
+        val frozen=savedResult?.takeIf { it.verifiedFrozenQuestion && it.question.id==q.id && it.userAnswer==userAnswer }
+        val numeric = frozen?.question?.let { NumericRuleReview.describe(it,true) }
+        frozen?.let{ TranslationSentences.concordance(it.question,it.userAnswer) }?.let{ b.summary.tvMineValue.text=it }
+        b.tvNumericReview.text = numeric.orEmpty()
+        b.tvNumericReview.visibility = if (numeric == null) View.GONE else View.VISIBLE
+        b.tvNumericReview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * fontScale)
+        b.tvNumericReview.setTextColor(ctx.getColor(if (night) R.color.fb_night_text_meta else R.color.fb_text_hint))
         val analysis = buildString {
             append(analysisText(b.root.resources, q, r))
+            WritingWordReview.describe(q,userAnswer,snapshotCompatible&&savedResult!=null)?.let{if(isNotEmpty())append("\n\n");append(it)}
             if (r.gradedAt > 0 && r.gradingSource == "human") {
                 if (isNotBlank()) append("\n\n")
                 append("人工评分时间：").append(java.text.DateFormat.getDateTimeInstance(
@@ -155,7 +163,7 @@ object AnswerSummary {
         )
 
         // 右栏：你的答案（颜色直接说明对错）
-        b.tvMineValue.text = displayUserAnswer?.takeIf { it.isNotBlank() }
+        b.tvMineValue.text = TranslationSentences.readable(q,userAnswer) ?: displayUserAnswer?.takeIf { it.isNotBlank() }
             ?: userAnswer.ifBlank { ctx.getString(R.string.answer_unanswered) }
         b.tvMineValue.setTextColor(
             ContextCompat.getColor(

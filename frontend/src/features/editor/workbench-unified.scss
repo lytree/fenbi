@@ -193,3 +193,18 @@ tr[data-tree-level]:not([data-tree-level="0"]) .wb-tree-spacer::before{content:"
  .wb-shell .wb-splitter:is(:hover,:focus-visible,.dragging)::before,.wb-shell .wb-splitter:is(:hover,:focus-visible,.dragging)::after{background:var(--primary)}
  .wb-shell .wb-split-dragging,.wb-shell .wb-split-dragging *{cursor:col-resize!important;user-select:none!important}
 }
+
+/* Wide material reading keeps the question directory alongside the read-only
+   material and the editor. The separator controls only the material width;
+   230px directory + 12px handle + 420px minimum editor remain reserved. */
+@container(min-width:1120px){
+ .wb-shell .v2-focus.v2-reading-three-pane:has(>.wb-splitter){
+   --wb-split-default:40%;
+   grid-template-columns:230px clamp(270px,var(--wb-split-width,var(--wb-split-default)),min(900px,calc(100% - 662px))) 12px minmax(420px,1fr);
+   gap:0;
+ }
+ .wb-shell .v2-focus.v2-reading-three-pane>.v2-directory{grid-column:1;grid-row:1}
+ .wb-shell .v2-focus.v2-reading-three-pane>.v2-reading{grid-column:2;grid-row:1}
+ .wb-shell .v2-focus.v2-reading-three-pane>.wb-splitter{grid-column:3;grid-row:1}
+ .wb-shell .v2-focus.v2-reading-three-pane>.v2-main-panel{grid-column:4;grid-row:1}
+}

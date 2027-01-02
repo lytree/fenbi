@@ -24,7 +24,9 @@ export function validateConfiguration(paper) {
     const add=field=>issues.push({questionGid:q.gid,field});
     if(q.materialGids.some(id=>!known.has(id))) add('materialGids');
     if(q.minWords>q.maxWords) add('wordLimit');
+    if(q.formatHint!==undefined&&(typeof q.formatHint!=='string'||q.formatHint.length>500||countWords(q.formatHint)===0)) add('formatHint');
     if(q.rubric?.length&&(q.rubric.some(p=>countWords(p.text)===0)||!unique(q.rubric.map(p=>p.id))||q.rubric.reduce((s,p)=>s+p.maxCentipoints,0)>q.fullCentipoints)) add('rubric');
+    if(q.answerFormat!=null&&(q.answerFormat!=='notice-v1'||q.kind!=='application')) add('answerFormat');
     if(q.referenceAnswers?.some(s=>countWords(s)===0)) add('referenceAnswers');
   }
   return issues;

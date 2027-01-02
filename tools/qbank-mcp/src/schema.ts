@@ -102,7 +102,7 @@ function responseSpecField(label: string) {
     if (object.version !== undefined && object.version !== 1) {
       issue(ctx, ['version'], `${label}.version 若存在必须等于 1`)
     }
-    const allowedKinds = ['single', 'multi', 'judge', 'text', 'blanks', 'number', 'longText', 'match', 'order', 'subjective']
+    const allowedKinds = ['single', 'multi', 'judge', 'text', 'blanks', 'number', 'longText', 'handwriting', 'match', 'order', 'subjective']
     if (object.kind !== undefined && !allowedKinds.includes(String(object.kind))) {
       issue(ctx, ['kind'], `${label}.kind 非法：${String(object.kind)}`)
     }
@@ -126,6 +126,21 @@ function responseSpecField(label: string) {
     const charCount = object.charCount ?? 'including_punctuation'
     if (!['including_punctuation', 'excluding_punctuation'].includes(String(charCount))) {
       issue(ctx, ['charCount'], `${label}.charCount 非法：${String(charCount)}`)
+    }
+    if (object.hardMax !== undefined && typeof object.hardMax !== 'boolean') {
+      issue(ctx, ['hardMax'], `${label}.hardMax 必须是布尔值`)
+    }
+    if (object.countUnit !== undefined && !['chars', 'words'].includes(String(object.countUnit))) {
+      issue(ctx, ['countUnit'], `${label}.countUnit 非法：${String(object.countUnit)}`)
+    }
+    if (object.gridPaper !== undefined && typeof object.gridPaper !== 'boolean') {
+      issue(ctx, ['gridPaper'], `${label}.gridPaper 必须是布尔值`)
+    }
+    if (object.gridCols !== undefined) {
+      const cols = object.gridCols
+      if (typeof cols !== 'number' || !Number.isInteger(cols) || cols < 10 || cols > 40) {
+        issue(ctx, ['gridCols'], `${label}.gridCols 必须是 10–40 的整数`)
+      }
     }
     if (object.expectedCount !== undefined) {
       const count = object.expectedCount

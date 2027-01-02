@@ -171,6 +171,9 @@ class ExamActivity : AppCompatActivity() {
     private val answers = HashMap<Long, String>()
     /** 与 [answers] 同题对应的结构状态；updatedAt 用于阻止旧快照覆盖新输入。 */
     private val answerStates = HashMap<Long, AnswerState>()
+    private val gapScratchMemory=HashMap<String,com.lytree.qbank.engine.SevenGapScratch>()
+    private fun gapScratch(q:Question):com.lytree.qbank.engine.SevenGapScratch?{if(reciteMode||submitted)return null;val p=com.lytree.qbank.engine.SevenGapProjection.from(q)?:return null;val key=com.lytree.qbank.engine.SevenGapProjection.identity(sessionKey,recordId.toString(),q.gid,q.id.toString(),p.fingerprint);return gapScratchMemory[key]?:com.lytree.qbank.engine.SevenGapScratchStore(this,sessionKey,recordId).load(q,p)?.also{gapScratchMemory[key]=it}}
+    private fun setGapScratch(q:Question,value:com.lytree.qbank.engine.SevenGapScratch){if(reciteMode||submitted||submitting)return;val p=com.lytree.qbank.engine.SevenGapProjection.from(q)?:return;val key=com.lytree.qbank.engine.SevenGapProjection.identity(sessionKey,recordId.toString(),q.gid,q.id.toString(),p.fingerprint);val v=value.verified(p);gapScratchMemory[key]=v;try{com.lytree.qbank.engine.SevenGapScratchStore(this,sessionKey,recordId).save(q,p,v)}catch(e:Exception){Toast.makeText(this,"排除草稿未保存",Toast.LENGTH_SHORT).show()}}
     private val marked = HashSet<Long>()
     private val favorites = HashSet<Long>()
     /** 缺答案引导后，导入/补录成功只自动继续这一次交卷。 */
@@ -179,6 +182,7 @@ class ExamActivity : AppCompatActivity() {
     private var paperId = 0L
     /** 本次作答的记录 id（草稿）：一进页面就落库，标注与每题用时都按它存，交卷时转正 */
     private var recordId = 0L
+    private var materialReadingOwner = ""
     /** 记录标题（题头卷名，记录列表里显示的就是它） */
     private var recordName = ""
     /** 卷名：进页面时随试卷一起读回，顶栏缺 EXTRA_PAPER_NAME 时用它兜底（不再为标题再查一次库） */
@@ -220,6 +224,7 @@ class ExamActivity : AppCompatActivity() {
         val progress: ExamProgress?,
         val policy: Policy,
         val paperConfigJson: String,
+        val paperProfile: String,
         val settings: SessionSettings,
         val sessionKey: String,
         val drafts: List<DraftAnswerRow>,
@@ -608,6 +613,7 @@ class ExamActivity : AppCompatActivity() {
                     progress = if (settings.createsRecord && paper.id > 0L) db.getProgress(paper.id, scoped.key) else null,
                     policy = db.getPolicy(),
                     paperConfigJson = paper.configJson,
+                    paperProfile = paper.profile.code,
                     settings = settings,
                     sessionKey = sessionKey,
                     drafts = if (rid > 0L) db.loadDraftAnswers(rid) else emptyList(),
@@ -658,8 +664,10 @@ class ExamActivity : AppCompatActivity() {
             judgePolicy = data.policy
             paperConfigJson = data.paperConfigJson
             paperTextConfig = PaperTextConfig.fromJson(data.paperConfigJson)
+                .copy(paperProfile = data.paperProfile)
             questionTimer = QuestionTimer(db).apply { bindRecord(recordId) }
             val paceOwner=StudyStore.currentOwner(this@ExamActivity)
+            materialReadingOwner = paceOwner.key
             val paceRequested=!reciteMode && recordId>0 && intent.getBooleanExtra(EXTRA_PACE_CONFIGURE,false) && PaceSyncCoordinator.available(this@ExamActivity)
             val savedPace=withContext(Dispatchers.IO){
                 if(recordId>0)PaceStore(db.readableDatabase).draft(paceOwner.key,recordId)?.checkpoint else null
@@ -780,6 +788,7 @@ class ExamActivity : AppCompatActivity() {
             onAnswerChanged = { q -> onAnswered(q) },
             onTextAnswerChanged = { q -> onTextAnswered(q) },
             onStructuredAnswerChanged = { q, payload, summary -> onStructuredAnswered(q, payload, summary) },
+            structuredLocked={submitted||submitting||reciteMode},gapScratchProvider=::gapScratch,onGapScratch=::setGapScratch,
             onFullScreenWrite = { q, text -> launchFullScreenWriting(q, text) },
             paperTextConfig = paperTextConfig,
             onMaterialExpand = { q -> showMaterialPopup(q) },
@@ -835,6 +844,7 @@ class ExamActivity : AppCompatActivity() {
             onAnswerChanged = { q -> onAnswered(q) },
             onTextAnswerChanged = { q -> onTextAnswered(q) },
             onStructuredAnswerChanged = { q, payload, summary -> onStructuredAnswered(q, payload, summary) },
+            structuredLocked={submitted||submitting||reciteMode},gapScratchProvider=::gapScratch,onGapScratch=::setGapScratch,
             onFullScreenWrite = { q, text -> launchFullScreenWriting(q, text) },
             paperTextConfig = paperTextConfig,
             onMaterialExpand = { q -> showMaterialPopup(q) },
@@ -899,6 +909,7 @@ class ExamActivity : AppCompatActivity() {
         markAnswerMutation(q)
         // 无论是否自动翻页，都先沿既有 FIFO 路径即时保存题级草稿及记录进度。
         syncLiveRecord()
+        if(com.lytree.qbank.ui.exam.ClozePassage.isMarked(q))return
         val next = ExamAutoAdvance.target(
             q.type, previous, answer, answeredPos, questions.size,
             enabled = autoNext, split = splitMode,
@@ -1327,6 +1338,7 @@ class ExamActivity : AppCompatActivity() {
             },
             bindCard = { card, q, index, isLast -> bindSplitCard(card, q, index, isLast) },
             onOpenFullMaterial = { material -> openMaterialFullPage(material) },
+            readingKey = { q -> materialReadingKey(q, "split") },
             onVisibilityChanged = { open ->
                 questionMotion.cancel()
                 cancelAutoNext()
@@ -1355,11 +1367,23 @@ class ExamActivity : AppCompatActivity() {
     }
 
     /** 左栏「弹出材料」：半栏宽看不清表格 / 图表时弹到整页看（与解析页同一个页面、同一份日夜） */
+    private fun materialReadingKey(q: Question, surface: String): String {
+        if (reciteMode || submitted || materialReadingOwner.isBlank()) return ""
+        val owner = runCatching { StudyStore.currentOwner(this).key }.getOrNull() ?: return ""
+        if (owner != materialReadingOwner) return ""
+        return com.lytree.qbank.ui.layout.MaterialReadingStore.key(owner, sessionKey, recordId,
+            q.gid.ifBlank { q.id.takeIf { it > 0L }?.toString().orEmpty() }, q.material,
+            paperTextConfig.paperProfile.orEmpty(), q.subject, surface)
+    }
+
     private fun openMaterialFullPage(material: String) {
         val popup = Intent(this, MaterialPopupActivity::class.java)
         popup.putExtra(MaterialPopupActivity.EXTRA_MATERIAL, material)
         popup.putExtra(MaterialPopupActivity.EXTRA_NIGHT, nightMode)
         popup.putExtra(MaterialPopupActivity.EXTRA_FONT_SCALE, fontScale)
+        questions.getOrNull(currentPos)?.takeIf { it.material == material }?.let { q ->
+            popup.putExtra(MaterialPopupActivity.EXTRA_READING_KEY, materialReadingKey(q, "full"))
+        }
         startActivity(popup)
     }
 
@@ -1404,6 +1428,7 @@ class ExamActivity : AppCompatActivity() {
                 // The split question pane is for reading/answering, not the whole-paper submit footer.
                 onTextAnswerChanged = { qq -> onTextAnswered(qq) },
                 onStructuredAnswerChanged = { qq, payload, summary -> onStructuredAnswered(qq, payload, summary) },
+                structuredLocked={submitted||submitting||reciteMode},gapScratchProvider=::gapScratch,onGapScratch=::setGapScratch,
                 onFullScreenWrite = { qq, text -> launchFullScreenWriting(qq, text) },
                 paperTextConfig = paperTextConfig
             ),
@@ -1984,7 +2009,7 @@ class ExamActivity : AppCompatActivity() {
         writingLauncher.launch(
             WritingActivity.intent(
                 this, q, recordId, paperId, scopeKey, text, paperConfigJson,
-                currentPos + 1, nightMode, fontScale
+                currentPos + 1, nightMode, fontScale, paperTextConfig.paperProfile
             )
         )
     }
@@ -1999,7 +2024,7 @@ class ExamActivity : AppCompatActivity() {
 
     /** 配对/排序每次点按都是完整结构变更，直接保存 Map/List，避免从摘要反解。 */
     private fun onStructuredAnswered(q: Question, payload: Any, summary: String) {
-        if (reciteMode) return
+        if (reciteMode||submitted||submitting) return
         questions.indexOfFirst { it.id == q.id }.takeIf { it >= 0 }?.let { currentPos = it }
         val kind = if (q.type == QuestionType.MATCH) AnswerState.KIND_MATCH else AnswerState.KIND_ORDER
         answerStates[q.id] = AnswerState(
@@ -2090,7 +2115,7 @@ class ExamActivity : AppCompatActivity() {
             val response = ResponseSpec.fromJson(q.responseJson)
             when {
                 response?.kind == "number" -> AnswerState.KIND_NUMBER
-                response?.kind == "longText" || response?.taskKind in setOf(
+                response?.kind in setOf("longText", "subjective", "handwriting") || response?.taskKind in setOf(
                     TaskKind.ESSAY, TaskKind.CALCULATION, TaskKind.PROOF
                 ) -> AnswerState.KIND_SUBJECTIVE
                 fillBlankCount(q, response) > 1 -> AnswerState.KIND_BLANKS
@@ -2374,7 +2399,7 @@ class ExamActivity : AppCompatActivity() {
     /** 离开页面就把进度落库（交卷后不需要）。进程被杀也能从最后一次 onPause 恢复 */
     override fun onPause() {
         questionMotion.cancel()
-        if (::splitPane.isInitialized) splitPane.cancelQuestionMotion()
+        if (::splitPane.isInitialized) { splitPane.rememberMaterialReading(); splitPane.cancelQuestionMotion() }
         cancelAutoNext()
         super.onPause()
         // 正计时只在页面可见时刷 UI（用时按墙上时间算，回到页面会自动补齐）
@@ -3085,6 +3110,7 @@ class ExamActivity : AppCompatActivity() {
     }
 
     private fun onSubmissionSaved(rid: Long) {
+        com.lytree.qbank.engine.SevenGapScratchStore(this,sessionKey,recordId).clear();gapScratchMemory.clear()
         paceController?.finished()
         if(paceController!=null)com.lytree.qbank.data.cloud.RecordSyncCoordinator.request(this)
         submitting = false

@@ -1,3 +1,4 @@
+import { evidenceWarning, evidenceBlocksPublish, relocateEvidence, evidenceRefs, evidenceV2 } from './shared/domain/materialEvidence'
 import {webState} from './shared/api/web-state'
 import { computed, reactive } from 'vue'
 import {
@@ -7,6 +8,7 @@ import {
 } from './features/editor/paper-store'
 import { api, serverMode } from './shared/api/api'
 import { qtextDiagnostics } from './shared/render/markdown'
+import { isJudgeQuestionType, normKeys } from './shared/render/qview'
 import { hasScoringBasis } from './shared/domain/spec'
 
 export { state, ui } from './features/editor/paper-store'
@@ -39,7 +41,7 @@ import type { BackfillEntry, BackfillPlan, ImportNote, ParsedSheet } from './fea
 import { typeName } from './shared/domain/xingce'
 import { clearAllLessonDrafts, clearLessonDraft, hasUnsavedLessonDrafts, lessonDraftState, getLessonDraft } from './features/lesson/lesson-draft'
 import {
-  gradingSpecOf, gradingSpecIssues, responseSpecIssues, responseSpecOf, specSyntaxError,
+  gradingSpecOf, gradingSpecIssues, responseSpecIssues, responseSpecOf, specSyntaxError, specObject,
   type SpecObject,
 } from './shared/domain/spec'
 import { hasBlockingIssues, reviewQuestions } from './features/editor/import-review'
@@ -124,7 +126,23 @@ export function blankQuestion(type: QuestionType = 'single'): Question {
   }
 }
 
+const isLegacyJudge = (q: Pick<Question, 'type'>) => isJudgeQuestionType(q.type) && q.type !== 'truefalse'
+/** Existing two-key legacy choices only. Never create, reorder, or normalize persisted options on read. */
+export function legacyJudgeChoice(q: Pick<Question, 'type' | 'options'>): boolean {
+  return isLegacyJudge(q) && q.options.length === 2 &&
+    q.options.some(o => o.key === 'A') && q.options.some(o => o.key === 'B')
+}
+
+export function legacyJudgeWarning(q: Pick<Question, 'type' | 'options' | 'answer'>): string {
+  if (!isLegacyJudge(q)) return ''
+  if (!legacyJudgeChoice(q)) return '旧判断题选项不是原有 A/B 两项，原选项已保留，请核对。'
+  if (q.answer.trim() && normKeys(q.type, q.answer).length !== 1)
+    return '旧判断题答案未识别，原值已保留：' + q.answer
+  return ''
+}
+
 export function ansSet(q: Question): string[] {
+  if (isLegacyJudge(q)) return legacyJudgeChoice(q) ? normKeys(q.type, q.answer) : []
   if (q.type === 'truefalse') return q.answer ? [q.answer] : []
   // 答案有三种常见写法：AC / A,C / A C（导入的卷子多是第一种，网页手点的是第二种）。
   // 统一按字母拆开，选中态与「答案不在选项范围内」的校验才是同一个口径
@@ -138,6 +156,12 @@ export function ansValues(q: Question): string[] {
 
 export function toggleAnswer(q: Question, val: string) {
   const current = ansSet(q)
+  if (isLegacyJudge(q)) {
+    if (!legacyJudgeChoice(q) || (val !== 'A' && val !== 'B')) return
+    // Explicit user selection only: keep raw kind and options, write the chosen existing key.
+    updateQuestion(q, 'answer', current.includes(val) ? '' : val)
+    return
+  }
   const multi = q.type === 'multi' || q.type === 'uncertain'
   let next: string[]
   if (multi) next = current.includes(val) ? current.filter((x) => x !== val) : [...current, val]
@@ -152,10 +176,12 @@ export function localIssues(q: Question): QIssue[] {
   if (q.disabled) return out
   if (!q.stem.trim()) out.push({ level: 'error', field: 'stem', message: '题干为空，请填写题干' })
   const opts = q.options.filter((o) => o.text.trim())
-  if (CHOICE.includes(q.type) && opts.length < 2) {
+  if ((CHOICE.includes(q.type) || legacyJudgeChoice(q)) && opts.length < 2) {
     const empty = q.options.findIndex(o => !o.text.trim())
     out.push({ level: 'error', field: empty < 0 ? 'add-option' : `option-${empty}`, message: '选择题至少要 2 个有内容的选项' })
   }
+  const legacyWarning = legacyJudgeWarning(q)
+  if (legacyWarning) out.push({ level: 'warn', field: 'answer', message: legacyWarning })
   if (!hasScoringBasis(q)) {
     out.push({ level: 'warn', field: 'answer', message: '还没填答案（App 里按「待补答案」处理）' })
   } else if (['single', 'multi', 'uncertain'].includes(q.type)) {
@@ -177,6 +203,8 @@ export function localIssues(q: Question): QIssue[] {
   else gradingSpecIssues(gradingRaw).forEach((x) => {
     out.push({ level: x.level, field: 'grading', message: `评分规格：${x.message}` })
   })
+  const evidence = evidenceWarning(gradingRaw, q.material)
+  if (evidence) out.push({ level: evidenceBlocksPublish(gradingRaw,q.material) ? 'error' : 'warn', field: 'material-evidence', message: evidence })
   return out
 }
 
@@ -547,6 +575,8 @@ export function addQuestion(afterIndex?: number, type: QuestionType = 'single') 
   qs.splice(at, 0, q)
   state.expanded = [q._uid]
   state.focused = q._uid
+  // An explicit creation must be editable even if an old search/filter excludes its blank contents.
+  if (!visibleIndexes().includes(at)) { state.query = ''; resetFilters() }
   markDirty()
   refreshGroups()
   return q
@@ -795,12 +825,33 @@ export function disableSelected() {
 }
 
 export function updateQuestion(q: Question, field: keyof Question, value: string) {
-  ;(q as any)[field] = value
+  if(field==='material')replaceQuestionMaterial(q,value)
+  else (q as any)[field] = value
   q._issues = null
   markDirty()
   if (field === 'material') refreshGroups()
 }
 
+/** Preserve only provably unchanged anchors when author edits the material. */
+export function replaceQuestionMaterial(q:Question,text:string){
+  if(q.material===text)return
+  const grading=specObject(gradingSpecOf(q))
+  const next=relocateEvidence(grading,q.material,text)
+  q.material=text
+  if(next&&grading){q.gradingSpec={...grading,materialEvidence:next};q.gradingJson=null}
+  q._issues=null
+}
+export function releaseStaleEvidence(questions:readonly Question[]):number{
+  let count=0
+  for(const q of questions){
+    const grading=specObject(gradingSpecOf(q));if(!grading)continue
+    const refs=evidenceRefs(grading,q.material)
+    if(!refs.some(r=>r.state==='stale'))continue
+    const next=refs.map(r=>{if(r.state!=='stale')return r;count++;return {id:r.id,state:'pending' as const}})
+    setQuestionSpec(q,'gradingSpec',{...grading,materialEvidence:evidenceV2(next)})
+  }
+  return count
+}
 /** 写入结构化作答 / 评分规格；空规格还原成 null，并清掉旧字段别名。 */
 export function setQuestionSpec(q: Question, field: 'responseSpec' | 'gradingSpec', spec: SpecObject | null) {
   const value = spec && Object.keys(spec).length ? spec : null
@@ -861,7 +912,7 @@ export function setGroupMaterial(startIndex: number, text: string, refresh = tru
   const g = state.groups.find((x) => x.start === startIndex)
   if (!g) return
   for (let i = g.start; i <= g.end; i++) {
-    qs[i].material = text
+    replaceQuestionMaterial(qs[i],text)
     qs[i]._issues = null
   }
   markDirty()
@@ -873,14 +924,14 @@ export function adoptPreviousMaterial(q: Question) {
   const qs = currentQuestions()
   const i = qs.findIndex((x) => x._uid === q._uid)
   if (i <= 0) return
-  q.material = qs[i - 1].material
+  replaceQuestionMaterial(q,qs[i - 1].material)
   q._issues = null
   markDirty()
   refreshGroups()
 }
 
 export function ungroupMaterial(q: Question) {
-  q.material = ''
+  replaceQuestionMaterial(q,'')
   q._issues = null
   markDirty()
   refreshGroups()
@@ -1598,26 +1649,69 @@ export function insertQuestions(list: Question[]) {
   refreshGroups()
 }
 
+let lastPaste: {sheet:ReturnType<typeof currentSheet>;rows:Array<{uid:number;fingerprint:string}>}|null=null
+const pasteFingerprint=(q:Question)=>JSON.stringify({...q,_issues:null})
+export async function undoLastPaste(){
+  const batch=lastPaste
+  if(!batch||batch.sheet!==currentSheet()){toast('当前试卷没有可撤销的批量追加','err');return}
+  const qs=currentQuestions()
+  const remove=new Set(batch.rows.filter(row=>qs.some(q=>q._uid===row.uid&&!q.id&&pasteFingerprint(q)===row.fingerprint)).map(row=>row.uid))
+  if(!remove.size){toast('本批题目已修改或发布，保留现状','err');return}
+  if(!await askConfirm('撤销本次追加','移除 '+remove.size+' 道仍保持本批原样的未发布题，保留后来修改。','撤销追加'))return
+  if(lastPaste!==batch||batch.sheet!==currentSheet())return
+  for(let i=qs.length-1;i>=0;i--)if(remove.has(qs[i]._uid)&&batch.rows.some(row=>row.uid===qs[i]._uid&&!qs[i].id&&row.fingerprint===pasteFingerprint(qs[i])))qs.splice(i,1)
+  lastPaste=null;markDirty();refreshGroups();toast('已撤销未修改的本批追加','ok')
+}
 export function openPasteDialog() {
+  const sheet=currentSheet(),qs=currentQuestions()
+  if(!sheet)return
+  const group=groupAt(state.groups,qs.findIndex(q=>q._uid===state.focused))
+  const groupIds=group?qs.slice(group.start,group.end+1).map(q=>q._uid):[]
+  const material=group?qs[group.start].material:''
+  const baseline=JSON.stringify(qs.map(q=>[q._uid,q.stem,q.material]))
   ui.modal = {
     kind: 'paste',
     title: '批量粘贴题目',
+    label: '支持简答：题型：主观题；分值：5；参考答案：…。先检验并预览，再确认追加。',
     value: '',
     rows: 14,
-    okText: '解析并插入',
-    resolve: (v: unknown) => {
+    okText: '解析并预览',
+    resolve: async (v: unknown) => {
       if (typeof v !== 'string' || !v.trim()) return
-      const list = parsePasted(v)
-      if (!list.length) {
-        toast('没解析出题目，看看提示里的写法：题号或空行分题、A. 开头写选项、答案：/解析：做前缀', 'err')
-        return
-      }
-      insertQuestions(list)
-      toast(`插入 ${list.length} 题${list.some((q) => q.type !== 'single') ? '（含非单选）' : ''}，记得发布`, 'ok')
+      const list = parsePasted(v,true)
+      if (!list.length) {toast('没解析出题目，请检查写法','err');return}
+      const key=(s:string)=>s.normalize('NFKC').replace(/\s+/g,'').trim()
+      const seen=new Set(qs.map(q=>key(q.stem)).filter(Boolean))
+      const problems:string[]=[], rows:string[]=[]
+      list.forEach((q,i)=>{
+        const n=i+1,k=key(q.stem)
+        const flags:string[]=[]
+        if(!k)flags.push('缺少题干')
+        else if(seen.has(k))flags.push('重复题干')
+        if(k)seen.add(k)
+        if(!q.answer.trim())flags.push('缺少参考答案')
+        if(!String(q.score).trim()||!Number.isFinite(Number(q.score))||Number(q.score)<0||Number(q.score)>10000||q.type==='subjective'&&Number(q.score)<=0)flags.push('分值缺失或非法')
+        if(['single','multi','uncertain'].includes(q.type)&&q.options.filter(o=>o.text.trim()).length<2)flags.push('缺少选项')
+        if(group&&q.material.trim()&&q.material!==material)flags.push('材料与当前组不一致')
+        if(flags.length)problems.push('第 '+n+' 题：'+flags.join('、'))
+        rows.push(n+'. '+(q.stem.slice(0,100)||'（空题干）')+' · '+(q.score||'未配置')+' 分'+(flags.length?' · '+flags.join('、'):''))
+      })
+      const total=list.reduce((n,q)=>n+(Number.isFinite(Number(q.score))?Number(q.score):0),0)
+      const summary='共 '+list.length+' 题，分值合计 '+total+' 分。'+(group?'\n追加到当前共享材料组。':'\n追加到当前卷末。')+'\n\n'+rows.join('\n')
+      if(problems.length){await showErrors('批量粘贴预览 · 有错误，未追加',summary+'\n\n'+problems.join('\n'),'请返回批量粘贴修正后重新预览。');return}
+      if(!await askConfirm('批量粘贴预览',summary,'确认追加'))return
+      if(currentSheet()!==sheet||JSON.stringify(currentQuestions().map(q=>[q._uid,q.stem,q.material]))!==baseline){toast('当前试卷或材料已发生变化，请重新预览','err');return}
+      if(group){
+        const end=qs.findIndex(q=>q._uid===groupIds[groupIds.length-1])
+        if(end<0){toast('材料组已变化，请重新预览','err');return}
+        for(const q of list)q.material=material
+        qs.splice(end+1,0,...list);state.expanded=list.map(q=>q._uid);state.focused=list[0]._uid;markDirty();refreshGroups()
+      }else insertQuestions(list)
+      lastPaste={sheet,rows:list.map(q=>({uid:q._uid,fingerprint:pasteFingerprint(q)}))}
+      toast('已追加 '+list.length+' 题；未发布，可撤销本次追加','ok')
     },
   }
 }
-
 /* ------------------------------------------------------------------ 导入文件（Excel / 答案后补） */
 
 /**

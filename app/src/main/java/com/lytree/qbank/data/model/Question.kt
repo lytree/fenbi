@@ -25,6 +25,9 @@ enum class QuestionType(val code: String, val label: String, val hasOptions: Boo
         get() = true
 
     companion object {
+        fun isCloze(raw: String) = raw.trim().lowercase().replace(" ", "") in
+            setOf("cloze", "完形", "完形填空", "完形填空题")
+
         /** 宽松解析：兼容中英文/别名/数字。 */
         fun parse(raw: String?): QuestionType? {
             val s = raw?.trim()?.lowercase()?.replace(" ", "") ?: return null
@@ -34,7 +37,7 @@ enum class QuestionType(val code: String, val label: String, val hasOptions: Boo
                 s in setOf("multi", "多选", "多选题", "多项选择", "multiple", "multiplechoice", "2") -> MULTI
                 s in setOf("uncertain", "不定项", "不定项选择题", "不定项选择", "partial", "3") -> UNCERTAIN
                 s in setOf("judge", "truefalse", "判断", "判断题", "tf", "bool", "boolean", "4") -> TRUE_FALSE
-                s in setOf("fill", "填空", "填空题", "blank", "cloze", "5") -> FILL
+                s in setOf("fill", "填空", "填空题", "blank", "5") || isCloze(s) -> FILL
                 s in setOf(
                     "subjective", "主观", "主观题", "简答", "简答题", "申论", "综应", "综合应用能力",
                     "材料分析", "材料分析题", "论述", "论述题", "解答题", "6"
@@ -280,6 +283,8 @@ data class AnswerResult(
     val answerRev: Int = 1,
     val serverRev: Int = 0,
     val position: Int = 0,
+    /** Transient local provenance: only true for a completed local record with a real frozen question row. */
+    val verifiedFrozenQuestion: Boolean = false,
 ) {
     /** 状态：right/partial/wrong/blank/pending_key/pending_review。 */
     val status: String

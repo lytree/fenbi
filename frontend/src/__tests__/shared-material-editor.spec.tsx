@@ -4,7 +4,7 @@ import { defineComponent } from 'vue'
 import FocusedQuestionEditor from '../components/editor/FocusedQuestionEditor'
 import ModalHost from '../components/layout/ModalHost'
 import ToolDialog from '../components/layout/ToolDialog'
-import { blankQuestion, closeModal, closeTool, refreshGroups, resetFilters, state, stopDraftAutoSave, ui } from '../store'
+import { addQuestion, blankQuestion, closeModal, closeTool, refreshGroups, resetFilters, state, stopDraftAutoSave, ui } from '../store'
 import * as server from '../shared/api/server-api'
 
 const Harness = defineComponent({
@@ -149,4 +149,71 @@ $x^2$`)
       expect(state.dirty).toBe(false)
     }finally{wrapper.unmount()}
   })
+})
+describe('工作台题目筛选与目录安全',()=>{
+  it('匹配题号始终与可见目录一致；无结果时禁止编辑旧题且清空后恢复原焦点',async()=>{
+    const wrapper=mount(Harness,{attachTo:document.body})
+    try {
+      const originalFocus=state.focused
+      const before=questionData()
+      state.query='其他题'
+      await flushPromises()
+      expect(wrapper.get('.v2-main-panel .wb-panel-head').text()).toContain('第 3 题')
+      expect(wrapper.get('button[aria-label="上一题"]').attributes('disabled')).toBeDefined()
+      expect(wrapper.get('button[aria-label="下一题"]').attributes('disabled')).toBeDefined()
+      expect(state.focused).toBe(originalFocus)
+      state.query='绝不匹配的词'
+      await flushPromises()
+      expect(wrapper.get('.v2-main-panel').text()).toContain('暂无匹配题目')
+      expect(wrapper.find('.v2-focused-card').exists()).toBe(false)
+      expect(questionData()).toEqual(before)
+      expect(state.dirty).toBe(false)
+      state.query=''
+      await flushPromises()
+      expect(wrapper.get('.v2-main-panel .wb-panel-head').text()).toContain('第 1 题')
+    }finally{wrapper.unmount()}
+  })
+  it('材料组首题不匹配时从第一道匹配子题进入，而非绕过筛选',async()=>{
+    const wrapper=mount(Harness,{attachTo:document.body})
+    try {
+      state.query='题干乙'
+      await flushPromises()
+      await wrapper.get('.v2-group-name').trigger('click')
+      expect(wrapper.get('.v2-main-panel .wb-panel-head').text()).toContain('第 2 题')
+      expect(wrapper.get('.v2-reading').text()).toContain('共享材料')
+      const nav=wrapper.findAll('.v2-group-nav button')
+      expect(nav[0].attributes('disabled')).toBeDefined()
+      expect(nav[1].attributes('disabled')).toBeUndefined()
+      expect(state.dirty).toBe(false)
+    }finally{wrapper.unmount()}
+  })
+})
+it('缩窄工作区自动关闭目录，重新变宽恢复；不改变草稿或当前题',async()=>{
+  const previousWidth=window.innerWidth
+  const setWidth=(width:number)=>{Object.defineProperty(window,'innerWidth',{configurable:true,value:width});window.dispatchEvent(new Event('resize'))}
+  setWidth(1440)
+  const wrapper=mount(Harness,{attachTo:document.body})
+  try{
+    const selected=state.focused
+    await flushPromises()
+    expect(wrapper.get('.v2-focus').classes()).not.toContain('v2-dir-closed')
+    setWidth(390);await flushPromises()
+    expect(wrapper.get('.v2-focus').classes()).toContain('v2-dir-closed')
+    setWidth(1440);await flushPromises()
+    expect(wrapper.get('.v2-focus').classes()).not.toContain('v2-dir-closed')
+    expect(state.focused).toBe(selected)
+    expect(state.dirty).toBe(false)
+  }finally{wrapper.unmount();setWidth(previousWidth)}
+})
+it('显式新建被当前筛选排除的空题时，清除旧筛选并聚焦新增题',async()=>{
+  const wrapper=mount(Harness,{attachTo:document.body})
+  try{
+    state.query='题干乙';await flushPromises()
+    const created=addQuestion()
+    await flushPromises()
+    expect(state.query).toBe('')
+    expect(state.focused).toBe(created._uid)
+    expect(wrapper.get('.v2-main-panel .wb-panel-head').text()).toContain('第 4 题')
+    expect(state.dirty).toBe(true)
+  }finally{wrapper.unmount()}
 })

@@ -21,7 +21,7 @@ export default defineComponent({
         h('button',{class:'ghost sm',disabled:!p.selected.length,onClick:()=>p.selected.forEach(key=>p.choose(key,false))},'取消选择'),
         h('button',{class:'primary',disabled:!p.selected.length||!p.batchCount,onClick:p.launch},'开始原题重练')
       ]),
-      ...p.roots.map(root=>h('article',{class:'lc-replay-row',key:root.rootKey,'data-replay-root':root.rootKey,'data-replay-state':root.state},[
+      h('div',{class:'lc-replay-grid'},p.roots.map(root=>h('article',{class:'lc-replay-row',key:root.rootKey,'data-replay-root':root.rootKey,'data-replay-state':root.state},[
         h('label',{class:'lc-replay-select'},[
           h('input',{type:'checkbox',checked:p.selected.includes(root.rootKey),'aria-label':'选择原题 '+root.rootItem.prompt+' · '+root.rootKey.slice(-8),onChange:(ev:Event)=>p.choose(root.rootKey,(ev.target as HTMLInputElement).checked)}),
           h('b',root.rootItem.prompt),h('span',{class:'lc-replay-state'},stateLabel[root.state])
@@ -33,7 +33,7 @@ export default defineComponent({
           h('dt','目标'),h('dd',targetLabel(root.rootItem.targetMs)),
           h('dt','正确答案'),h('dd',root.rootItem.parameters.correctAnswer??String(root.rootItem.parameters.correctValue))
         ])
-      ])),
+      ]))),
       !p.roots.length?h('p',{class:'lc-empty'},'暂无符合该筛选的冻结题次'):null
     ])
   }

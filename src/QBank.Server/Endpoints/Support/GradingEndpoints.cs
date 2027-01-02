@@ -127,6 +127,10 @@ public static class GradingEndpoints
                     pendingReviews = result.PendingReviews,
                 }, JsonSerializerOptions.Web);
             }
+            catch (InvalidOperationException ex) when (ex.Message == "MATH_ALREADY_FROZEN")
+            {
+                return Api.Error(409,"MATH_ALREADY_FROZEN","数学限时答卷已权威判分冻结；主观题只允许人工确认，不自动重判。");
+            }
             catch (InvalidOperationException ex) when (ex.Message == "ESSAY_SPECIALIZED_REQUIRED")
             {
                 return Api.Error(409,"ESSAY_SPECIALIZED_REQUIRED","申论专用冻结配置评分入口尚未开放");

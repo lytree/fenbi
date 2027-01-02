@@ -2,7 +2,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as server from '../shared/api/server-api'
 import SheetBar from '../components/layout/SheetBar'
-import { closeModal, state, ui } from '../store'
+import { askConfirm, closeModal, state, ui } from '../store'
+import ModalHost from '../components/layout/ModalHost'
 
 beforeEach(() => {
   state.paper = {
@@ -243,6 +244,51 @@ describe('工作表竖排列表', () => {
     wrapper.unmount()
   })
 
+  it('卷配置在打开时接管键盘焦点，循环Tab，Escape关闭并返回触发按钮', async () => {
+    const wrapper = mount(SheetBar, { attachTo: document.body })
+    try {
+      const trigger = wrapper.get<HTMLButtonElement>('.sheet-config')
+      trigger.element.focus()
+      await trigger.trigger('click')
+      await flushPromises()
+      const drawer = document.body.querySelector<HTMLElement>('.drawer')!
+      expect(drawer.getAttribute('aria-modal')).toBe('true')
+      expect(drawer.contains(document.activeElement)).toBe(true)
+      const close = drawer.querySelector<HTMLButtonElement>('.drawer-head button')!
+      const done = drawer.querySelector<HTMLButtonElement>('.drawer-foot button')!
+      expect(document.activeElement).toBe(close)
+      close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+      expect(document.activeElement).toBe(done)
+      done.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+      expect(document.activeElement).toBe(close)
+      trigger.element.focus()
+      expect(drawer.contains(document.activeElement)).toBe(true)
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      await flushPromises()
+      expect(document.body.querySelector('.drawer')).toBeNull()
+      expect(document.activeElement).toBe(trigger.element)
+    } finally { wrapper.unmount() }
+  })
+  it('卷配置上的确认弹层独占焦点与Escape，关闭后焦点仍回到抽屉', async () => {
+    const wrapper = mount(SheetBar, { attachTo: document.body })
+    const modal = mount(ModalHost, { attachTo: document.body })
+    try {
+      const trigger = wrapper.get<HTMLButtonElement>('.sheet-config')
+      trigger.element.focus()
+      await trigger.trigger('click')
+      await flushPromises()
+      const drawer = document.body.querySelector<HTMLElement>('.drawer')!
+      const pending = askConfirm('确认测试', '仅测试键盘交互')
+      await flushPromises()
+      const cancel = document.querySelector<HTMLButtonElement>('[data-confirm-cancel]')!
+      expect(document.activeElement).toBe(cancel)
+      cancel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      expect(await pending).toBe(false)
+      await flushPromises()
+      expect(drawer.isConnected).toBe(true)
+      expect(drawer.contains(document.activeElement)).toBe(true)
+    } finally { closeModal(false); modal.unmount(); wrapper.unmount() }
+  })
   it('只认把手：在卷名上拖不该变成排序', async () => {
     const wrapper = mount(SheetBar, { attachTo: document.body })
     const items = wrapper.findAll('.sb-item')

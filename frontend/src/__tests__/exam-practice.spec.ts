@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  canShowAnswer, closeExam, confirmQuestion, exam, judgeChoiceImmediately, needsQuestionConfirmation,
-  responseOf, selectSheetQuestions, startConfiguredExam, startExam, displayOrder, isAnswered, judgeOne, userAnswerText, normalizedSubmissionResponse, newResponse, fillAnswerText,
+  canShowAnswer, closeExam, confirmQuestion, confirmBatch, toggleBatchMode, clozeProgress, submitExam, exam, judgeChoiceImmediately, needsQuestionConfirmation,
+  responseOf, selectSheetQuestions, startConfiguredExam, startExam, displayOrder, orderItems, isAnswered, judgeOne, userAnswerText, normalizedSubmissionResponse, newResponse, fillAnswerText,
 } from '../features/exam/exam'
 import { blankQuestion, state } from '../store'
 import type { Question } from '../types'
@@ -120,6 +120,39 @@ describe('练习单题判题与答案可见性', () => {
     expect(canShowAnswer(single)).toBe(true)
   })
 
+  it('完形部分和全部完成均可修改，整卷交卷前不判分或锁定，普通填空仍可确认', async () => {
+    const q = makeQuestion(20, 'fill')
+    q.answer = 'one||two||three'
+    q.score = 3
+    q.responseSpec = { version: 1, kind: 'blanks', cloze: true, expectedCount: 3 }
+    const ordinary = makeQuestion(21, 'fill')
+    ordinary.answer = 'yes'
+    startExam([q, ordinary], '完形练习', { preset: 'paper_practice', overrides: { feedback: 'immediate', showAnalysis: 'immediate' } })
+    const r = responseOf(q)
+    expect(clozeProgress(q, r)).toBe('unanswered')
+    r.blanks = ['one', '', '']
+    expect(clozeProgress(q, r)).toBe('partial')
+    expect(needsQuestionConfirmation(q)).toBe(false)
+    expect(confirmQuestion(q)).toBeNull()
+    expect(canShowAnswer(q)).toBe(false)
+    r.blanks = ['one', 'two', 'three']
+    expect(clozeProgress(q, r)).toBe('complete')
+    expect(confirmQuestion(q)).toBeNull()
+    toggleBatchMode(true)
+    confirmBatch(q)
+    expect(exam.confirmed[q._uid]).toBeUndefined()
+    expect(exam.confirmedResults[q._uid]).toBeUndefined()
+    expect(canShowAnswer(q)).toBe(false)
+    r.blanks = ['bad', 'two', 'three']
+    toggleBatchMode(false)
+    responseOf(ordinary).blanks = ['yes']
+    expect(needsQuestionConfirmation(ordinary)).toBe(true)
+    expect(confirmQuestion(ordinary)?.correct).toBe(true)
+    await submitExam()
+    expect(exam.submitted).toBe(true)
+    expect(canShowAnswer(q)).toBe(true)
+    expect(exam.results.find(x => x.question._uid === q._uid)?.correct).toBe(false)
+  })
   it('考试即使收到 immediate 覆盖也不能提前判题或看答案', () => {
     const q = makeQuestion(4)
     startExam([q], '考试', {
@@ -142,12 +175,12 @@ describe('结构化答案未答语义',()=>{
     q.responseJson={fragments:[{id:'a',text:'甲'},{id:'b',text:'乙'}]}
     startExam([q],'排序空白',{preset:'paper_exam'})
     const r=responseOf(q)
-    expect(displayOrder(q,r)).toEqual(['a','b'])
+    expect(displayOrder(q,r)).toEqual([]);expect(orderItems(q).map(x=>x.id)).toEqual(['a','b'])
     expect(r.order).toEqual([])
     expect(isAnswered(q,r)).toBe(false)
     expect(judgeOne(q,r).earned).toBe(0)
     expect(userAnswerText(q,r)).toBe('')
-    r.order=displayOrder(q,r)
+    r.order=orderItems(q).map(x=>x.id)
     expect(isAnswered(q,r)).toBe(true)
     expect(judgeOne(q,r).earned).toBe(4)
     expect(userAnswerText(q,r)).toBe('a,b')
@@ -167,5 +200,59 @@ describe('结构化答案未答语义',()=>{
     r.blanks=[];r.text='甲||乙'
     expect(judgeOne(q,r).earned).toBe(2)
     expect(userAnswerText(q,r)).toBe('甲||乙')
+  })
+})
+
+describe('raw judge wire compatibility', () => {
+  it('grades new raw judge and truefalse equally without changing original type or result question', () => {
+    for (const type of ['judge', 'truefalse']) {
+      const q = makeQuestion(41, 'truefalse')
+      ;(q as unknown as { type: string }).type = type
+      q.score = 2
+      q.answer = 'A'
+      for (const [text, correct, earned] of [['A', true, 2], ['正确', true, 2], ['T', true, 2], ['B', false, 0], ['', false, 0]] as const) {
+        const r = newResponse(q)
+        r.text = text
+        const result = judgeOne(q, r)
+        expect(result).toMatchObject({ correct, earned, full: 2, pendingReview: false })
+        expect(result.question).toBe(q)
+        expect(result.question.type).toBe(type)
+        expect(q.type).toBe(type)
+      }
+    }
+  })
+  it.each(['judge', 'truefalse'])('%s immediate practice stays hidden until actual answer, then uses the ordinary confirmation path', (type) => {
+    const q = makeQuestion(42, 'truefalse')
+    ;(q as unknown as { type: string }).type = type
+    q.answer = 'A'
+    q.score = 2
+    startExam([q], 'judge immediate practice', {
+      preset: 'paper_practice',
+      overrides: { feedback: 'immediate', showAnalysis: 'immediate' },
+    })
+    expect(canShowAnswer(q)).toBe(false)
+    expect(exam.confirmed[q._uid]).toBeUndefined()
+    expect(needsQuestionConfirmation(q)).toBe(false)
+    responseOf(q).text = 'A'
+    const actual = judgeChoiceImmediately(q)
+    expect(actual).toMatchObject({ correct: true, earned: 2 })
+    expect(canShowAnswer(q)).toBe(true)
+    expect(actual?.question.type).toBe(type)
+  })
+  it.each(['judge', 'truefalse'])('%s default practice still waits for explicit confirmation', (type) => {
+    const q = makeQuestion(43, 'truefalse')
+    ;(q as unknown as { type: string }).type = type
+    q.answer = 'A'
+    q.score = 2
+    startExam([q], 'judge default practice', { preset: 'paper_practice' })
+    expect(needsQuestionConfirmation(q)).toBe(true)
+    expect(canShowAnswer(q)).toBe(false)
+    responseOf(q).text = 'A'
+    expect(judgeChoiceImmediately(q)).toBeNull()
+    expect(exam.confirmed[q._uid]).toBeUndefined()
+    expect(canShowAnswer(q)).toBe(false)
+    expect(confirmQuestion(q)).toMatchObject({ correct: true, earned: 2 })
+    expect(canShowAnswer(q)).toBe(true)
+    expect(q.type).toBe(type)
   })
 })

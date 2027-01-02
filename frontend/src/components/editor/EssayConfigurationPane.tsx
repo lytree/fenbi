@@ -4,7 +4,7 @@ import './essay-configuration.scss'
 
 type Material = { gid: string; revision: number; title: string; paragraphIds: string[]; paragraphs?: { id: string; text: string }[] }
 type Point = { id: string; text: string; maxCentipoints: number }
-type ConfigQuestion = { gid: string; revision: number; kind: string; materialGids: string[]; minWords: number; maxWords: number; fullCentipoints: number; rubric?: Point[]; referenceAnswers?: string[] }
+type ConfigQuestion = { gid: string; revision: number; kind: string; materialGids: string[]; minWords: number; maxWords: number; fullCentipoints: number; rubric?: Point[]; referenceAnswers?: string[]; formatHint?: string; answerFormat?: "notice-v1"|null }
 type Config = { gid: string; revision: number; durationMinutes: number; materials: Material[]; questions: ConfigQuestion[] }
 type Question = { gid: string; rev: number; position: number; type: string; score: number; stem: string }
 type Issue = { questionGid?: string; position?: number; field: string; code: string }
@@ -26,6 +26,7 @@ const issueLabel: Record<string, string> = {
   MISSING_KIND: '请选择申论题型',
   INVALID_MATERIAL_LINK: '请选择有效的关联材料',
   INVALID_WORD_LIMIT: '请输入有效的字数上下限',
+  INVALID_ANSWER_FORMAT: '仅应用文可启用通知四栏格式',
   INVALID_FULL_SCORE: '满分无效',
   INVALID_RUBRIC: '选填的评分点须有效，且分值合计不超过满分',
   INVALID_REFERENCE: '选填的参考答案不能只有空白',
@@ -154,7 +155,9 @@ export default defineComponent({
               return <div class="spec-section" key={a.gid}>
                 <p><b>第 {a.position + 1} 题 · {a.score} 分</b> {a.stem}</p>
                 {!q ? <p class="spec-error">未配置，请先核对并绑定当前题面。</p> : <>
-                  <label class="spec-field"><span>申论题型</span><select class="field" value={q.kind} onChange={e => { q.kind = value(e); change() }}>{kinds.map(([key, label]) => <option value={key}>{label}</option>)}</select></label>
+                  <label class="spec-field"><span>申论题型</span><select class="field" value={q.kind} onChange={e => { q.kind = value(e); if(q.kind!=="application")q.answerFormat=null; change() }}>{kinds.map(([key, label]) => <option value={key}>{label}</option>)}</select></label>
+                  {(q.kind==='application'||q.formatHint!==undefined)?<label class="spec-field"><span>公开格式要求（选填，不包含答案）</span><textarea class="field" aria-label="公开格式要求" maxlength={500} rows={3} value={q.formatHint??''} placeholder="例如：通知标题、正文、落款、日期（由出题人确定）" onInput={e=>{const v=value(e);if(v.trim())q.formatHint=v;else delete q.formatHint;change()}}/></label>:null}
+                  {q.kind==="application"?<label class="spec-field"><span>答案输入格式</span><select class="field" aria-label="答案输入格式" value={q.answerFormat??""} onChange={e=>{q.answerFormat=value(e)==="notice-v1"?"notice-v1":null;change()}}><option value="">普通文本</option><option value="notice-v1">通知四栏（标题、称谓、正文、落款）</option></select></label>:null}
                   <div class="spec-grid-row">
                     <label class="spec-field"><span>最少字数</span><input class="field" type="number" min="0" value={q.minWords < 0 ? '' : q.minWords} onInput={e => { q.minWords = numberValue(e, -1); change() }} /></label>
                     <label class="spec-field"><span>最多字数</span><input class="field" type="number" min="1" value={q.maxWords || ''} onInput={e => { q.maxWords = numberValue(e); change() }} /></label>
