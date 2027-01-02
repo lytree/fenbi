@@ -66,7 +66,7 @@ class StudyHistoryFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         db = QBankDb.get(requireContext())
         binding.titleBar.usePageTitleStyle()
-        binding.titleBar.setTitle("学习记录")
+        binding.titleBar.setTitle(getString(R.string.study_history_summary))
         binding.titleBar.showBack(true)
         val back = { parentFragmentManager.popBackStack() }
         binding.titleBar.onBack = back

@@ -62,12 +62,28 @@ class PaperBankReferenceUiTest {
             shot("bank-expanded.png")
             click(UiSelector().description("练习工具"),"快捷工具")
             UiTestSync.visible(UiSelector().text("练习工具"),"面板标题")
-            UiTestSync.visible(UiSelector().description("我的错题"),"错题入口")
-            UiTestSync.visible(UiSelector().description("我的收藏"),"收藏入口")
+            UiTestSync.visible(UiSelector().description("自选刷题"),"自选刷题入口")
+            UiTestSync.visible(UiSelector().descriptionStartsWith("归档"),"试卷归档入口")
+            for (label in listOf("练习记录", "历史汇总", "我的错题", "我的收藏", "服务端题库", "批量下载")) {
+                assertFalse(device.findObject(UiSelector().description(label)).exists())
+            }
             assertFalse(device.findObject(UiSelector().text("会员周报")).exists())
             shot("bank-tools.png")
-            click(UiSelector().description("练习记录"),"练习记录入口")
-            UiTestSync.visible(UiSelector().text("学习中心"),"返回真实学习中心")
+            click(UiSelector().description("服务端试卷"),"进入服务端")
+            UiTestSync.visible(UiSelector().text("服务端试卷"),"服务端标题")
+            device.pressBack()
+            UiTestSync.visible(UiSelector().text("本地试卷"),"返回本地")
+            scenario.onActivity { a ->
+                a.findViewById<BottomNavigationView>(R.id.bottomNav).selectedItemId = R.id.nav_records
+                a.supportFragmentManager.executePendingTransactions()
+            }
+            click(UiSelector().description("学习工具"),"学习菜单")
+            UiTestSync.visible(UiSelector().text("复习"),"复习分组")
+            UiTestSync.visible(UiSelector().description("我的错题"),"错题入口")
+            UiTestSync.visible(UiSelector().description("我的收藏"),"收藏入口")
+            shot("study-tools.png")
+            click(UiSelector().description("我的错题"),"错题重练")
+            UiTestSync.visible(UiSelector().text("我的错题"),"错题列表")
             assertEquals(before,db.countRecords())
         }
     }

@@ -226,7 +226,13 @@ internal class StudyHeaderQuery(private val db: QBankDb, private val reviewTasks
         overview = db.studyOverview(),
         pendingCount = db.studyPendingGradingCount(),
         dueCount = if (reviewTasksEnabled) db.reviewQuestionIds("due").size else 0,
+        wrongIds = db.wrongQuestionIds(db.reviewPreference("includePartialWrong", "1") == "1"),
     )
 }
 
-internal data class StudyHeaderData(val overview: StudyOverview, val pendingCount: Int, val dueCount: Int)
+internal data class StudyHeaderData(
+    val overview: StudyOverview,
+    val pendingCount: Int,
+    val dueCount: Int,
+    val wrongIds: List<Long>,
+)

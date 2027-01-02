@@ -63,8 +63,7 @@ class RecordPagingUiTest {
                 nav.selectedItemId = R.id.nav_records
                 assertTrue("Study tab did not open", nav.selectedItemId == R.id.nav_records)
                 act.supportFragmentManager.executePendingTransactions()
-                val records = act.findViewById<android.view.View>(R.id.segRecords)
-                assertTrue("Practice records unavailable", records?.isShown == true && records.performClick())
+                act.openScores()
             }
 
             val firstPage = waitForCount(scenario) { it >= RecordAdapter.PAGE_SIZE }

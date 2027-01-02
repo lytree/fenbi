@@ -1,15 +1,14 @@
 package com.lytree.qbank.ui.paper
 
 import android.content.Intent
-import android.graphics.Typeface
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
 import android.widget.ImageView
 import android.widget.Toast
-import androidx.core.content.ContextCompat
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.addCallback
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -30,7 +29,6 @@ import com.lytree.qbank.databinding.FragmentListBinding
 import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
 import com.lytree.qbank.ui.essay.EssayLearningActivity
-import com.lytree.qbank.ui.MainActivity
 import com.lytree.qbank.ui.widget.FbDialog
 import com.lytree.qbank.ui.Refreshable
 import com.lytree.qbank.ui.search.QuestionSearchActivity
@@ -72,6 +70,7 @@ class PaperListFragment : Fragment(), Refreshable {
     private val structures = HashMap<Long, PaperStructure>()
 
     private var local = true
+    private lateinit var sourceBack: OnBackPressedCallback
     private var restoredList: android.os.Parcelable? = null
     private var fullSets: Map<Long, PaperSet> = emptyMap()
     private var remoteTypes: Map<String, CatalogType?>? = null
@@ -90,7 +89,6 @@ class PaperListFragment : Fragment(), Refreshable {
 
     /** 顶栏「下载」动作：非选择态进入多选，选择态提交所选范围 */
     private var downloadAction: android.widget.TextView? = null
-    private var searchAction: ImageView? = null
     private var toolsAction: ImageView? = null
     private var quickPanel: android.app.Dialog? = null
 
@@ -108,7 +106,10 @@ class PaperListFragment : Fragment(), Refreshable {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         db = QBankDb.get(requireContext())
-        local = savedInstanceState?.getBoolean("v4_local",true) ?: true
+        sourceBack = requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, !local) {
+            returnToLocal()
+        }
+        binding.titleBar.onBack = { returnToLocal() }
         @Suppress("DEPRECATION")
         restoredList=savedInstanceState?.getParcelable("v4_list")
         savedInstanceState?.getInt("v4_filter",R.id.filterAll)?.let { binding.studyFilter.check(it) }
@@ -145,14 +146,12 @@ class PaperListFragment : Fragment(), Refreshable {
                 .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
             true
         }
-        binding.titleBar.setTitle("练习")
         archiveAction = binding.titleBar.addTextAction(getString(R.string.action_archive)) {
             if (selecting) exitSelection() else showArchivedSets()
         }
         downloadAction = binding.titleBar.addTextAction(getString(R.string.action_download)) {
             onDownloadAction()
         }
-        searchAction = binding.titleBar.addIconAction(R.drawable.ic_search, "题目检索") { openQuestionSearch() }
         toolsAction = binding.titleBar.addIconAction(R.drawable.ic_bank_tools, "练习工具") { showQuickTools() }
 
         binding.list.layoutManager = LinearLayoutManager(requireContext())
@@ -174,9 +173,7 @@ class PaperListFragment : Fragment(), Refreshable {
         adapter.onTogglePaperSelect = { paper -> togglePaperSelection(paper) }
         adapter.onToggleSetSelect = { set -> toggleSetSelection(set) }
         adapter.onDownloadStateClick = { paper -> showDownloadState(paper) }
-        binding.localPapers.setOnClickListener { switchSource(true) }
-        binding.remotePapers.setOnClickListener { switchSource(false) }
-        binding.emptyAction.setOnClickListener { if (local) switchSource(false) else openSettings() }
+        binding.emptyAction.setOnClickListener { openSettings() }
         updateSource()
 
         observeDownloads()
@@ -241,23 +238,14 @@ class PaperListFragment : Fragment(), Refreshable {
 
     private fun showQuickTools() {
         if (quickPanel?.isShowing == true || _binding == null) return
-        val main = activity as? MainActivity ?: return
         val items = buildList {
-            add(PaperQuickTools.Action(R.drawable.ic_fb_analysis, "练习记录") { main.openScores() })
-            add(PaperQuickTools.Action(R.drawable.ic_fb_clock, "历史汇总") {
-                parentFragmentManager.beginTransaction()
-                    .replace(R.id.container, com.lytree.qbank.ui.study.StudyHistoryFragment())
-                    .addToBackStack(null).commit()
-            })
-            add(PaperQuickTools.Action(R.drawable.ic_tab_review, "我的错题") { main.openReview("weak") })
-            add(PaperQuickTools.Action(R.drawable.ic_fb_star_outline, "我的收藏") { main.openReview("favorite") })
             add(PaperQuickTools.Action(R.drawable.ic_search, "自选刷题") { openQuestionSearch() })
             add(PaperQuickTools.Action(R.drawable.ic_bank_archive,
                 if (archivedSets.isEmpty()) "归档" else "归档（${archivedSets.size}）") { showArchivedSets() })
-            if (!local && roots.isNotEmpty()) {
+            if (local) {
+                add(PaperQuickTools.Action(R.drawable.ic_fb_download, "服务端试卷") { switchSource(false) })
+            } else if (roots.isNotEmpty()) {
                 add(PaperQuickTools.Action(R.drawable.ic_fb_download, "批量下载") { onDownloadAction() })
-            } else {
-                add(PaperQuickTools.Action(R.drawable.ic_fb_download, "服务端题库") { switchSource(false) })
             }
         }
         quickPanel = PaperQuickTools.show(requireContext(), items)
@@ -312,7 +300,6 @@ class PaperListFragment : Fragment(), Refreshable {
     private fun updateTitleActions() {
         archiveAction?.visibility = if (selecting) View.VISIBLE else View.GONE
         downloadAction?.visibility = if (selecting) View.VISIBLE else View.GONE
-        searchAction?.visibility = if (selecting) View.GONE else View.VISIBLE
         toolsAction?.visibility = if (selecting) View.GONE else View.VISIBLE
         archiveAction?.text = if (selecting) {
             "取消"
@@ -1034,6 +1021,10 @@ class PaperListFragment : Fragment(), Refreshable {
         }
     }
 
+    private fun returnToLocal() {
+        if (selecting) exitSelection() else switchSource(true)
+    }
+
     private fun switchSource(showLocal: Boolean) {
         if (!showLocal) refreshCatalog()
         if (local == showLocal) return
@@ -1046,29 +1037,23 @@ class PaperListFragment : Fragment(), Refreshable {
     }
 
     private fun updateSource() {
-        fun style(tab: TextView, active: Boolean) {
-            tab.isSelected = active
-            tab.setBackgroundResource(if (active) R.drawable.bg_bank_tab_active else android.R.color.transparent)
-            val color = if (active) R.color.fb_text_title else R.color.fb_text_secondary
-            tab.setTextColor(ContextCompat.getColor(requireContext(), color))
-            tab.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-        }
-        style(binding.localPapers, local)
-        style(binding.remotePapers, !local)
+        binding.titleBar.setTitle(if (local) "本地试卷" else "服务端试卷")
+        binding.titleBar.showBack(!local)
+        sourceBack.isEnabled = !local
         updateTitleActions()
         binding.emptyBox.visibility = if (roots.isEmpty()) View.VISIBLE else View.GONE
         val archivedOnly = local && localRoots.isEmpty() && remoteRoots.isEmpty() && archivedSets.isNotEmpty()
         val loading = !local && catalogLoading && catalogGids == null
         binding.empty.text = when {
             archivedOnly -> getString(R.string.empty_papers_archived)
-            local -> "暂无本地试卷，下载后即可离线练习。"
+            local -> "暂无本地试卷。请从右上角的练习工具进入「服务端试卷」下载。"
             loading -> "正在加载服务端试卷…"
             catalogGids == null -> "未获取到服务端目录，请检查登录状态和网络连接。"
             else -> "服务端暂无可用试卷。"
         }
-        val showAction = !archivedOnly && !loading && (local || catalogGids == null || localRoots.isEmpty())
+        val showAction = !local && !loading && (catalogGids == null || localRoots.isEmpty())
         binding.emptyAction.visibility = if (showAction) View.VISIBLE else View.GONE
-        binding.emptyAction.text = if (local) "查看服务端试卷" else getString(R.string.action_server_settings)
+        binding.emptyAction.text = getString(R.string.action_server_settings)
     }
 
     /** 按当前展开状态重排这棵树（不查库） */
@@ -1155,6 +1140,7 @@ class PaperListFragment : Fragment(), Refreshable {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        local = savedInstanceState?.getBoolean("v4_local", true) ?: true
         loadCollapsed()
     }
 

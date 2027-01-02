@@ -9,31 +9,6 @@
         android:layout_height="wrap_content" />
 
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:layout_marginHorizontal="@dimen/fb_page_pad"
-        android:layout_marginTop="0dp"
-        android:background="@color/fb_card_bg"
-        android:orientation="horizontal"
-        android:padding="0dp">
-
-        <TextView
-            android:id="@+id/localPapers"
-            style="@style/FbSegItem"
-            android:focusable="true"
-            android:text="本地试卷" />
-
-        <TextView
-            android:id="@+id/remotePapers"
-            style="@style/FbSegItem"
-            android:layout_marginStart="0dp"
-            android:focusable="true"
-            android:text="服务端试卷" />
-    </LinearLayout>
-
-    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/fb_divider"/>
-
-    <LinearLayout
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginHorizontal="@dimen/fb_page_pad"
         android:layout_marginTop="@dimen/fb_space_8"

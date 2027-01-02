@@ -1,7 +1,7 @@
 package com.lytree.qbank.ui.study
 
 import android.content.Intent
-import android.graphics.Typeface
+import android.app.Dialog
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -9,14 +9,14 @@ import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.addCallback
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lytree.qbank.R
 import com.lytree.qbank.data.db.QBankDb
-import com.lytree.qbank.data.db.StudyOverview
 import com.lytree.qbank.data.export.AttemptPackageExport
 import com.lytree.qbank.data.export.AttemptPackageSaver
 import com.lytree.qbank.data.export.RecordExport
@@ -27,7 +27,9 @@ import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
 import com.lytree.qbank.ui.widget.FbDialog
 import com.lytree.qbank.ui.Refreshable
-import com.lytree.qbank.ui.MainActivity
+import com.lytree.qbank.ui.paper.PaperQuickTools
+import com.lytree.qbank.ui.paper.PaperQuickTools.Action
+import com.lytree.qbank.ui.paper.PaperQuickTools.Group
 import com.lytree.qbank.ui.record.RecordAdapter
 import com.lytree.qbank.ui.record.RecordLauncher
 import com.lytree.qbank.ui.review.ReviewSettingsFragment
@@ -40,15 +42,7 @@ import java.time.ZoneId
 import java.util.UUID
 
 /**
- * 学习中心：「记录」Tab 的首页，把原来分开的「记录 / 复习」两页并成一页。
- *
- * 版式：标题栏（「学习记录 / 复习偏好」文字入口）+ 学习概览 + 主按钮
- * + 「复习任务 / 练习记录 / 待评」分段控件 + 一个 RecyclerView。列表按当前分栏换适配器：
- * - 复习任务：到期 / 薄弱 / 收藏 / 已掌握 / 不再复习五档，主按钮一键开当前档位；
- * - 练习记录：只放今天开始的场次，按试卷筛选、分页加载，点开看报告或续做；
- * - 待评：跨天的任务队列，确认主观题评分后从这里消掉。
- *
- * 昨天及更早的练习记录统一在右上角「学习记录」页按天查看（[StudyHistoryFragment]）。
+ * 概览仅列今天的场次。复习和练习记录共享列表，待评作为练习记录的跨天子集。
  */
 class StudyFragment : Fragment(), Refreshable {
 
@@ -63,18 +57,20 @@ class StudyFragment : Fragment(), Refreshable {
 
     private var section = Section.OVERVIEW
     private var reviewMode = "due"
-    /** 只按试卷筛选；时间范围固定为「今天」，过往记录去「学习记录」页看 */
+    /** 试卷筛选只作用于练习记录的普通列表。 */
     private var recordFilter = StudyRecordFilter()
     private var recordFilterLabel = "全部试卷"
 
     private val reviewModes = linkedMapOf(
-        "due" to "到期",
-        "weak" to "薄弱",
-        "favorite" to "收藏",
+        "due" to "待复习",
+        "weak" to "我的错题",
+        "favorite" to "我的收藏",
         "mastered" to "已掌握",
         "suspended" to "不再复习",
     )
-    private val reviewTabs = LinkedHashMap<String, TextView>()
+    private var toolsPanel: Dialog? = null
+    private var mathAction: Action? = null
+    private lateinit var backToOverview: OnBackPressedCallback
 
     private val reviewAdapter = ReviewQuestionAdapter()
     private val recordAdapter = RecordAdapter()
@@ -91,7 +87,7 @@ class StudyFragment : Fragment(), Refreshable {
     private var loadingMore = false
 
     private var recordFilterAction: TextView? = null
-    private var reviewSettingsAction: TextView? = null
+    private var canExport = false
 
     private data class PendingPackage(val json: String)
     private var pendingPackage: PendingPackage? = null
@@ -118,6 +114,23 @@ class StudyFragment : Fragment(), Refreshable {
         }
     }
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // 历史汇总和复习偏好返回时只重建视图，保留原分栏和筛选。
+        savedInstanceState?.let {
+            recordFilter = StudyRecordFilter(it.getLong("v4_paper"), it.getLong("v4_since"), it.getLong("v4_until"))
+            recordFilterLabel = it.getString("v4_filter_label") ?: "全部试卷"
+        }
+        reviewMode = savedInstanceState?.getString("review_mode") ?: arguments?.getString("review_mode") ?: "due"
+        section = savedInstanceState?.getString("study_section")?.let { runCatching { Section.valueOf(it) }.getOrNull() }
+            ?: when {
+                arguments?.getBoolean("review_requested") == true || legacyMode == Mode.REVIEW -> Section.REVIEW
+                (savedInstanceState?.getBoolean("pending") ?: arguments?.getBoolean("pending") ?: false) -> Section.PENDING
+                arguments?.getBoolean("scores") == true || legacyMode == Mode.SCORES -> Section.RECORDS
+                else -> Section.OVERVIEW
+            }
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -130,46 +143,28 @@ class StudyFragment : Fragment(), Refreshable {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         db = QBankDb.get(requireContext())
         binding.titleBar.usePageTitleStyle()
-        binding.titleBar.setTitle("学习中心")
-        binding.sectionSeg.visibility = View.VISIBLE
-        binding.titleBar.addTextAction("学习记录") { openHistory() }
+        binding.titleBar.onBack = { switchSection(Section.OVERVIEW) }
+        backToOverview = requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, false) {
+            switchSection(Section.OVERVIEW)
+        }
         // Recover owner-bound timed attempts even if their source paper is no longer visible.
         val contextSnapshot=requireContext();val mathSession=com.lytree.qbank.data.cloud.CloudSync.load(contextSnapshot)
         if(mathSession!=null)viewLifecycleOwner.lifecycleScope.launch {
             val client=com.lytree.qbank.data.cloud.MathTimedClient(contextSnapshot,mathSession)
             val hasAttempts=try{client.capability()&&client.catalog().attempts.isNotEmpty()}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(_:Exception){false}
-            if(hasAttempts&&_binding!=null&&client.active())binding.titleBar.addTextAction("数学答卷") {
-                if(client.active())startActivity(Intent(contextSnapshot,com.lytree.qbank.ui.math.MathTimedActivity::class.java))
+            if (hasAttempts && _binding != null && client.active()) {
+                mathAction = Action(R.drawable.ic_tab_calc, "数学答卷") {
+                    if (client.active()) startActivity(Intent(contextSnapshot, com.lytree.qbank.ui.math.MathTimedActivity::class.java))
+                }
             }
         }
-        reviewSettingsAction = binding.titleBar.addTextAction("复习偏好") { openSettings() }
-        savedInstanceState?.let { recordFilter=StudyRecordFilter(it.getLong("v4_paper"),it.getLong("v4_since"),it.getLong("v4_until"));recordFilterLabel=it.getString("v4_filter_label")?:"全部试卷" }
-        reviewMode = savedInstanceState?.getString("review_mode") ?: arguments?.getString("review_mode") ?: "due"
-        section = savedInstanceState?.getString("study_section")?.let { runCatching { Section.valueOf(it) }.getOrNull() }
-            ?: when {
-                arguments?.getBoolean("review_requested") == true || legacyMode == Mode.REVIEW -> Section.REVIEW
-                (savedInstanceState?.getBoolean("pending") ?: arguments?.getBoolean("pending") ?: false) -> Section.PENDING
-                arguments?.getBoolean("scores") == true || legacyMode == Mode.SCORES -> Section.RECORDS
-                else -> Section.OVERVIEW
-            }
-
-        reviewTabs["due"] = binding.tabDue
-        reviewTabs["weak"] = binding.tabWeak
-        reviewTabs["favorite"] = binding.tabFavorite
-        reviewTabs["mastered"] = binding.tabMastered
-        reviewTabs["suspended"] = binding.tabSuspended
-        reviewTabs.forEach { (key, tab) -> tab.setOnClickListener { switchReviewMode(key) } }
-
-        binding.segOverview.setOnClickListener { switchSection(Section.OVERVIEW) }
-        binding.segReview.setOnClickListener { switchSection(Section.REVIEW) }
-        binding.segRecords.setOnClickListener { switchSection(Section.RECORDS) }
-        binding.segPending.setOnClickListener { switchSection(Section.PENDING) }
         recordFilterAction = binding.titleBar.addTextAction("筛选") { showRecordFilter() }
+        exportAction = binding.titleBar.addTextAction("错题导出") {
+            val ids = db.wrongQuestionIds(db.reviewPreference("includePartialWrong", "1") == "1")
+            com.lytree.qbank.ui.paper.StudyExportHost.openWrong(requireContext(), viewLifecycleOwner.lifecycleScope, ids)
+        }
+        binding.titleBar.addIconAction(R.drawable.ic_bank_tools, "学习工具") { showTools() }
         binding.btnStart.setOnClickListener { startSelected() }
-        binding.quickDue.setOnClickListener { openQuickReview("due") }
-        binding.quickWrong.setOnClickListener { openQuickReview("weak") }
-        binding.quickFavorite.setOnClickListener { openQuickReview("favorite") }
-        binding.quickPending.setOnClickListener { (activity as? MainActivity)?.openScores(true) }
 
         binding.list.layoutManager = LinearLayoutManager(requireContext())
         reviewAdapter.onOpen = { question -> startQuestions(listOf(question), "单题复习") }
@@ -187,13 +182,40 @@ class StudyFragment : Fragment(), Refreshable {
 
         switchSection(section)
         viewLifecycleOwner.lifecycleScope.launch {
-            if(com.lytree.qbank.ui.paper.StudyExportHost.capability(requireContext())&&_binding!=null){
-                exportAction=binding.titleBar.addTextAction("错题导出"){
-                    val ids=db.wrongQuestionIds(db.reviewPreference("includePartialWrong","1")=="1")
-                    com.lytree.qbank.ui.paper.StudyExportHost.openWrong(requireContext(),viewLifecycleOwner.lifecycleScope,ids)
-                }.apply{visibility=if(section==Section.REVIEW&&reviewMode=="weak")View.VISIBLE else View.GONE}
+            if (com.lytree.qbank.ui.paper.StudyExportHost.capability(requireContext()) && _binding != null) {
+                canExport = true
+                updateExportAction()
             }
         }
+    }
+
+    private fun showTools() {
+        if (toolsPanel?.isShowing == true) return
+        fun review(key: String, icon: Int) = Action(icon, reviewModes.getValue(key)) { showReview(key) }
+        val reviews = listOf(
+            review("due", R.drawable.ic_fb_clock),
+            review("weak", R.drawable.ic_tab_review),
+            review("favorite", R.drawable.ic_fb_star_outline),
+            review("mastered", R.drawable.ic_fb_check),
+            review("suspended", R.drawable.ic_bank_archive),
+            Action(R.drawable.ic_fb_settings, "复习偏好") { openSettings() },
+        )
+        val records = buildList {
+            add(Action(R.drawable.ic_fb_analysis, "全部记录") { showScores() })
+            add(Action(R.drawable.ic_fb_edit, "待评") { showScores(pending = true) })
+            add(Action(R.drawable.ic_tab_record, getString(R.string.study_history_summary)) { openHistory() })
+            mathAction?.let { add(it) }
+        }
+        toolsPanel = PaperQuickTools.show(requireContext(), "学习工具", listOf(
+            Group("复习", reviews),
+            Group(getString(R.string.page_records), records),
+        ))
+    }
+
+    private fun updateExportAction() {
+        exportAction?.visibility = if (canExport && section == Section.REVIEW && reviewMode == "weak") {
+            View.VISIBLE
+        } else View.GONE
     }
 
     override fun onDestroyView() {
@@ -202,7 +224,12 @@ class StudyFragment : Fragment(), Refreshable {
         refreshJob = null
         loadMoreJob = null
         loadingMore = false
-        exportAction=null
+        toolsPanel?.dismiss()
+        toolsPanel = null
+        mathAction = null
+        canExport = false
+        exportAction = null
+        recordFilterAction = null
         _binding = null
         super.onDestroyView()
     }
@@ -221,19 +248,17 @@ class StudyFragment : Fragment(), Refreshable {
             bindHeader(header)
             if (section == Section.REVIEW) {
                 val target = reviewMode
-                val data = withContext(Dispatchers.IO) { loadReviewData(target) }
+                val questions = withContext(Dispatchers.IO) { loadReviewData(target, header.wrongIds) }
                 if (_binding == null || section != Section.REVIEW || reviewMode != target) return@launch
-                reviewQuestions = data.first
+                reviewQuestions = questions
                 reviewAdapter.mode = target
-                reviewAdapter.submit(data.first)
-                updateTabs(data.second)
-                updateStartButton(data.second)
-                showEmpty(data.first.isEmpty(), reviewEmptyText(target))
+                reviewAdapter.submit(questions)
+                updateStartButton()
+                showEmpty(questions.isEmpty(), reviewEmptyText(target))
             } else {
                 val sectionAtStart = section
                 val filterAtStart = recordFilter
                 val pending = sectionAtStart == Section.PENDING
-                // 练习记录只看今天：0 点之后开始的场次；待评是全量任务队列，不受日期限制。
                 val filter = scopedFilter(recordFilter)
                 val want = recordsLoaded.coerceAtLeast(RecordAdapter.PAGE_SIZE)
                 val page = withContext(Dispatchers.IO) {
@@ -259,7 +284,7 @@ class StudyFragment : Fragment(), Refreshable {
                 showEmpty(
                     page.second.isEmpty(),
                     if (pending) "没有等待评分的记录。主观题确认答案后会出现在这里。"
-                    else if (sectionAtStart == Section.OVERVIEW) "今天还没有练习记录。历史成绩在「成绩」。" else "没有符合当前筛选的练习记录。",
+                    else if (sectionAtStart == Section.OVERVIEW) "今天还没有练习记录。可从右上角的学习工具查看过往记录。" else "没有符合当前筛选的练习记录。",
                 )
                 // 一页没填满屏幕（平板 / 大屏）：先续取一页，否则尾部停着「上滑加载更多」却滑不动
                 binding.list.post {
@@ -283,15 +308,20 @@ class StudyFragment : Fragment(), Refreshable {
         if (section != next) recordsLoaded = 0
         loadingMore = false
         section = next
-        exportAction?.visibility=if(next==Section.REVIEW&&reviewMode=="weak")View.VISIBLE else View.GONE
+        updateExportAction()
         val review = next == Section.REVIEW
-        binding.overviewBox.visibility = if (next == Section.OVERVIEW) View.VISIBLE else View.GONE
-        styleSegments()
-        styleReviewTabs()
+        val overview = next == Section.OVERVIEW
+        backToOverview.isEnabled = !overview
+        binding.titleBar.showBack(!overview)
+        binding.titleBar.setTitle(when (next) {
+            Section.OVERVIEW -> "学习中心"
+            Section.REVIEW -> reviewModes[reviewMode] ?: "复习"
+            Section.RECORDS -> getString(R.string.page_records)
+            Section.PENDING -> "待评"
+        })
+        binding.overviewBox.visibility = if (overview) View.VISIBLE else View.GONE
         recordFilterAction?.visibility = if (next == Section.RECORDS) View.VISIBLE else View.GONE
-        reviewSettingsAction?.visibility = if (review) View.VISIBLE else View.GONE
         recordFilterAction?.text = if (recordFilter.active) "筛选 · 已选" else "筛选"
-        binding.reviewTabsWrap.visibility = if (review) View.VISIBLE else View.GONE
         // 复习卡自己没有外边距（靠列表内边距），记录卡自带左右外边距；
         // 复习页底部给悬浮的「开始复习」条留出等高留白，记录页没有这条、恢复常规边距。
         val side = if (review) resources.getDimensionPixelSize(R.dimen.fb_page_pad) else 0
@@ -299,95 +329,33 @@ class StudyFragment : Fragment(), Refreshable {
             if (review) R.dimen.fb_list_pad_bar else R.dimen.fb_space_24
         )
         binding.list.setPadding(side, binding.list.paddingTop, side, bottom)
-        binding.btnStart.visibility =
-            if (review && reviewMode in START_MODES) View.VISIBLE else View.GONE
+        reviewQuestions = emptyList()
+        reviewAdapter.submit(emptyList())
+        recordAdapter.submit(emptyList(), hasMore = false)
+        binding.emptyBox.visibility = View.GONE
+        updateStartButton()
         binding.list.adapter = if (review) reviewAdapter else recordAdapter
         binding.list.scrollToPosition(0)
         refresh()
     }
 
-    /** 一级分栏：轨道上的三段，选中段切白底胶囊 + 加粗（和更多面板的分段控件同一套语言） */
-    private fun styleSegments() {
-        val activeColor = ContextCompat.getColor(requireContext(), R.color.fb_text_title)
-        val normalColor = ContextCompat.getColor(requireContext(), R.color.fb_text_secondary)
-        fun apply(tab: TextView, active: Boolean) {
-            tab.setBackgroundResource(
-                if (active) R.drawable.bg_fb_seg_pill else R.drawable.bg_fb_seg_pill_off,
-            )
-            tab.setTextColor(if (active) activeColor else normalColor)
-            tab.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-            tab.isSelected = active
-        }
-        apply(binding.segOverview, section == Section.OVERVIEW)
-        apply(binding.segReview, section == Section.REVIEW)
-        apply(binding.segRecords, section == Section.RECORDS)
-        apply(binding.segPending, section == Section.PENDING)
-    }
-
-    private fun switchReviewMode(next: String) {
-        if (reviewMode == next && section == Section.REVIEW) return
-        reviewMode = next
-        exportAction?.visibility=if(section==Section.REVIEW&&reviewMode=="weak")View.VISIBLE else View.GONE
-        binding.btnStart.visibility = if (reviewMode in START_MODES) View.VISIBLE else View.GONE
-        styleReviewTabs()
-        binding.list.scrollToPosition(0)
-        refresh()
-    }
-
-    private fun styleReviewTabs() {
-        val activeColor = ContextCompat.getColor(requireContext(), R.color.fb_text_on_primary)
-        val normalColor = ContextCompat.getColor(requireContext(), R.color.fb_text_secondary)
-        reviewTabs.forEach { (key, tab) ->
-            val active = section == Section.REVIEW && key == reviewMode
-            tab.setBackgroundResource(
-                if (active) R.drawable.bg_fb_chip_selected else R.drawable.bg_fb_chip,
-            )
-            tab.setTextColor(if (active) activeColor else normalColor)
-            tab.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-            tab.isSelected = active
-            tab.contentDescription = "${reviewModes[key]}，${tab.text}"
-        }
-    }
-
-    private fun openQuickReview(mode: String) {
-        (activity as? MainActivity)?.openReview(mode)
-    }
-
-    // ---------------------------------------------------------------- 复习任务
-
-    private fun loadReviewData(
-        mode: String,
-    ): Triple<List<Question>, Map<String, Int>, StudyOverview> {
-        val includePartial = db.reviewPreference("includePartialWrong", "1") == "1"
+    private fun loadReviewData(mode: String, wrongIds: List<Long>): List<Question> {
         val ids = when (mode) {
             "favorite" -> db.listFavoriteIds().toList()
-            "weak" -> db.wrongQuestionIds(includePartial)
+            "weak" -> wrongIds
             else -> db.reviewQuestionIds(mode)
         }
-        val counts = reviewModes.keys.associateWith {
-            when (it) {
-                "favorite" -> db.listFavoriteIds().size
-                "weak" -> db.wrongQuestionIds(includePartial).size
-                else -> db.reviewQuestionIds(it).size
-            }
-        }
-        return Triple(db.getQuestionsInOrder(ids), counts, db.studyOverview())
+        return db.getQuestionsInOrder(ids)
     }
 
-    private fun updateTabs(counts: Map<String, Int>) {
-        reviewTabs.forEach { (key, tab) ->
-            tab.text = "${reviewModes[key]} ${counts[key] ?: 0}"
-        }
-    }
-
-    private fun updateStartButton(counts: Map<String, Int>? = null) {
+    private fun updateStartButton() {
         if (section != Section.REVIEW) {
             binding.btnStart.visibility = View.GONE
             return
         }
         val label = when (reviewMode) {
             "due" -> "开始到期复习"
-            "weak" -> "开始薄弱重练"
+            "weak" -> "开始错题重练"
             "favorite" -> "开始收藏重练"
             else -> null
         }
@@ -395,7 +363,7 @@ class StudyFragment : Fragment(), Refreshable {
             binding.btnStart.visibility = View.GONE
             return
         }
-        val count = counts?.get(reviewMode) ?: reviewQuestions.size
+        val count = reviewQuestions.size
         binding.btnStart.visibility = View.VISIBLE
         binding.btnStart.text = if (count > 0) "$label（$count）" else label
         binding.btnStart.isEnabled = count > 0
@@ -541,9 +509,6 @@ class StudyFragment : Fragment(), Refreshable {
         RecordLauncher.open(requireContext(), db, record, viewLifecycleOwner.lifecycleScope)
     }
 
-    /**
-     * 今天的记录只按试卷筛：时间已经固定为今天，过往记录统一进「学习记录」页。
-     */
     private fun showRecordFilter() {
         viewLifecycleOwner.lifecycleScope.launch {
             val papers = withContext(Dispatchers.IO) { db.listPapers(includeDisabled = true) }
@@ -683,10 +648,9 @@ class StudyFragment : Fragment(), Refreshable {
         binding.ovStreak.text = "${overview.streakDays} 天"
         binding.ovSummary.text = "累计 ${overview.doneSessions} 场 · ${overview.answeredTotal} 题"
         binding.quickDueValue.text = header.dueCount.toString()
-        binding.quickWrongValue.text = overview.wrongCount.toString()
+        binding.quickWrongValue.text = header.wrongIds.size.toString()
         binding.quickFavoriteValue.text = overview.favoriteCount.toString()
         binding.quickPendingValue.text = header.pendingCount.toString()
-        binding.segPending.text = if (header.pendingCount > 0) "待评 ${header.pendingCount}" else "待评"
     }
 
     private fun showEmpty(empty: Boolean, text: String) {
@@ -709,7 +673,7 @@ class StudyFragment : Fragment(), Refreshable {
             .commit()
     }
 
-    /** 今天的 0 点（本地时区）：练习记录只看今天开始的场次 */
+    /** 仅概览按本地时间截取今天的场次。 */
     private fun scopedFilter(filter: StudyRecordFilter, scope: Section = section): StudyRecordFilter {
         if (scope != Section.OVERVIEW) return filter
         val zone = ZoneId.systemDefault()
@@ -745,7 +709,5 @@ class StudyFragment : Fragment(), Refreshable {
         /** 还剩几条进入视野时就去取下一页（含尾部状态行所占的一行） */
         const val PREFETCH = 3
 
-        /** 这三档才有「整档开练」的主按钮 */
-        val START_MODES = setOf("due", "weak", "favorite")
     }
 }

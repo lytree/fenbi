@@ -19,6 +19,7 @@
     <string name="page_words">@string/recite_tab_words</string>
     <string name="page_papers">我的试卷</string>
     <string name="page_records">练习记录</string>
+    <string name="study_history_summary">历史汇总</string>
     <string name="page_settings">设置</string>
 
     <!-- ===== 词库（成语 + 实词，按拼音首字母排序） ===== -->
@@ -258,7 +259,7 @@
     <string name="material_sheet_question_hint">左右滑动切换小题</string>
 
     <string name="empty_papers">还没有试卷，导入一份 Excel（.xlsx）就能开练：每个文件成一个标题，有几个工作表就建几份卷</string>
-    <string name="empty_papers_archived">试卷都在「归档」里了。点右上角「归档」选一组恢复，题目和作答记录都还在</string>
+    <string name="empty_papers_archived">试卷已全部归档。请从右上角的练习工具进入「归档」恢复，题目和作答记录都还在。</string>
     <string name="empty_paper_questions">这份试卷暂无题目</string>
     <string name="empty_records">还没有考试记录</string>
 
