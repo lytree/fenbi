@@ -42,7 +42,7 @@ android {
         minSdk = 24
         targetSdk = 35
         versionCode = versionCodeOverride ?: 184
-        versionName = versionNameOverride ?: "1.14.2"
+        versionName = versionNameOverride ?: "1.15.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 云端凭证编进 BuildConfig；空串表示未配置，运行时回落到 App 内手填的值
