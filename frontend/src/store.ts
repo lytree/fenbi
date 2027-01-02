@@ -8,6 +8,7 @@ import {
 } from './features/editor/paper-store'
 import { api, serverMode } from './shared/api/api'
 import { qtextDiagnostics } from './shared/render/markdown'
+import { isJudgeQuestionType, normKeys } from './shared/render/qview'
 import { hasScoringBasis } from './shared/domain/spec'
 
 export { state, ui } from './features/editor/paper-store'
@@ -125,7 +126,23 @@ export function blankQuestion(type: QuestionType = 'single'): Question {
   }
 }
 
+const isLegacyJudge = (q: Pick<Question, 'type'>) => isJudgeQuestionType(q.type) && q.type !== 'truefalse'
+/** Existing two-key legacy choices only. Never create, reorder, or normalize persisted options on read. */
+export function legacyJudgeChoice(q: Pick<Question, 'type' | 'options'>): boolean {
+  return isLegacyJudge(q) && q.options.length === 2 &&
+    q.options.some(o => o.key === 'A') && q.options.some(o => o.key === 'B')
+}
+
+export function legacyJudgeWarning(q: Pick<Question, 'type' | 'options' | 'answer'>): string {
+  if (!isLegacyJudge(q)) return ''
+  if (!legacyJudgeChoice(q)) return '旧判断题选项不是原有 A/B 两项，原选项已保留，请核对。'
+  if (q.answer.trim() && normKeys(q.type, q.answer).length !== 1)
+    return '旧判断题答案未识别，原值已保留：' + q.answer
+  return ''
+}
+
 export function ansSet(q: Question): string[] {
+  if (isLegacyJudge(q)) return legacyJudgeChoice(q) ? normKeys(q.type, q.answer) : []
   if (q.type === 'truefalse') return q.answer ? [q.answer] : []
   // 答案有三种常见写法：AC / A,C / A C（导入的卷子多是第一种，网页手点的是第二种）。
   // 统一按字母拆开，选中态与「答案不在选项范围内」的校验才是同一个口径
@@ -139,6 +156,12 @@ export function ansValues(q: Question): string[] {
 
 export function toggleAnswer(q: Question, val: string) {
   const current = ansSet(q)
+  if (isLegacyJudge(q)) {
+    if (!legacyJudgeChoice(q) || (val !== 'A' && val !== 'B')) return
+    // Explicit user selection only: keep raw kind and options, write the chosen existing key.
+    updateQuestion(q, 'answer', current.includes(val) ? '' : val)
+    return
+  }
   const multi = q.type === 'multi' || q.type === 'uncertain'
   let next: string[]
   if (multi) next = current.includes(val) ? current.filter((x) => x !== val) : [...current, val]
@@ -153,10 +176,12 @@ export function localIssues(q: Question): QIssue[] {
   if (q.disabled) return out
   if (!q.stem.trim()) out.push({ level: 'error', field: 'stem', message: '题干为空，请填写题干' })
   const opts = q.options.filter((o) => o.text.trim())
-  if (CHOICE.includes(q.type) && opts.length < 2) {
+  if ((CHOICE.includes(q.type) || legacyJudgeChoice(q)) && opts.length < 2) {
     const empty = q.options.findIndex(o => !o.text.trim())
     out.push({ level: 'error', field: empty < 0 ? 'add-option' : `option-${empty}`, message: '选择题至少要 2 个有内容的选项' })
   }
+  const legacyWarning = legacyJudgeWarning(q)
+  if (legacyWarning) out.push({ level: 'warn', field: 'answer', message: legacyWarning })
   if (!hasScoringBasis(q)) {
     out.push({ level: 'warn', field: 'answer', message: '还没填答案（App 里按「待补答案」处理）' })
   } else if (['single', 'multi', 'uncertain'].includes(q.type)) {

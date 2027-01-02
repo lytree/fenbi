@@ -3,7 +3,7 @@ import {
   computed, defineComponent, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch,
 } from 'vue'
 import type { Question } from '../../types'
-import { currentQuestions, currentSheet, focusQuestion, state, TYPE_LABEL } from '../../features/editor/paper-store'
+import { currentQuestions, currentSheet, focusQuestion, state, TYPE_LABEL, editorDisplayType } from '../../features/editor/paper-store'
 import { renderStem } from '../../shared/render/markdown'
 import { chapterHtml, chaptersOf, optionListHtml, writeZoneHtml } from '../../shared/render/qview'
 import { useSplitGroup } from '../../shared/ui/splitpane'
@@ -17,7 +17,7 @@ const PreviewCard = ({ q, index, idPrefix = "q" }: { q: Question; index: number;
   <article class="pv-q" data-uid={q._uid} id={`${idPrefix}-${index + 1}`}>
     <div class="pv-tagrow">
       <span class="pv-no">{index + 1}.</span>
-      <span class="pv-tag">{TYPE_LABEL[q.type] || q.type}</span>
+      <span class="pv-tag">{TYPE_LABEL[editorDisplayType(q.type)] || q.type}</span>
     </div>
     <div class="pv-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'} />
     <div innerHTML={optionListHtml(q) || writeZoneHtml(q.type)} />

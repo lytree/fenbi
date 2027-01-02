@@ -16,7 +16,13 @@ import type {
   TypeFilter,
 } from '../../types'
 import { nextUid } from '../../shared/core/util'
+import { isJudgeQuestionType } from '../../shared/render/qview'
 import type { ParsedSheet, BackfillPlan, ImportNote, BackfillEntry } from './importx'
+
+/** Display-only alias; keep persisted raw question type and canonical editor options unchanged. */
+export function editorDisplayType<T extends string>(type: T): T | 'truefalse' {
+  return isJudgeQuestionType(type) ? 'truefalse' : type
+}
 
 export const TYPE_LABEL: Record<QuestionType, string> = {
   single: '单选题',

@@ -6,6 +6,7 @@ import { state, ui, resetFilters, setSearchScope, stopDraftAutoSave, switchSheet
 import { editorNavigationOwner, readNavigation, writeNavigation, type PaperNavigation } from '../features/editor/editor-navigation'
 import { saveServerSession } from '../shared/api/server-api'
 import { showHome } from '../shared/ui/home-view'
+import { editorDisplayType, TYPE_LABEL, TYPE_SHORT } from '../features/editor/paper-store'
 import { clearAllLessonDrafts } from '../features/lesson/lesson-draft'
 import { visibleEditorJobs } from '../features/editor/editor-jobs'
 
@@ -123,7 +124,7 @@ let resourceDeleted: string[] = []
 let migrateCalls: number[] = []
 let noteSaved: { questionId: number; note: string }[] = []
 
-function mockFetch() {
+function mockFetch(paper = PAPER) {
   published = null
   calls = []
   resourceDeleted = []
@@ -135,7 +136,7 @@ function mockFetch() {
     if (url === '/api/recite/subjects') return json({ subjects: [{ id: 'library', title: '政治大纲' }] })
     if (url === '/api/mindmap') return json({ sections: [] })
     if (url.startsWith('/api/papers')) return json(SETS)
-    if (url.startsWith('/api/paper')) return json(PAPER)
+    if (url.startsWith('/api/paper')) return json(paper)
     if (url.startsWith('/api/versions')) return json(VERSIONS)
     if (url.startsWith('/api/images/migrate')) {
       const body = JSON.parse(String(init?.body))
@@ -1135,6 +1136,52 @@ describe('局域网题库编辑器', () => {
 })
 
 describe('V2 编辑工作台', () => {
+
+  it('shows legacy judge and canonical truefalse with equal labels without rewriting raw paper', async () => {
+    const fixture = {
+      ...PAPER, sheets: [{ ...PAPER.sheets[0], questions: [
+        QUESTION('legacy-raw-judge', { id: 101, type: 'judge', options: [{key:'A',text:'\u6b63\u786e'},{key:'B',text:'\u9519\u8bef'}], answer: 'A' }),
+        QUESTION('canonical-judge', { id: 102, type: 'truefalse', options: [{key:'A',text:'\u6b63\u786e'},{key:'B',text:'\u9519\u8bef'}], answer: 'A' }),
+        QUESTION('ordinary-single', { id: 103, type: 'single' }),
+      ] }]
+    }
+    mockFetch(fixture)
+    state.mode='paper'; state.view='list';state.pane='answer';resetFilters();setSearchScope('paper')
+    const wrapper=mount(App,{attachTo:document.body})
+    await flushPromises()
+    try {
+      expect(Object.keys(TYPE_LABEL)).not.toContain('judge')
+      expect(Object.keys(TYPE_SHORT)).not.toContain('judge')
+      expect(editorDisplayType('judge')).toBe('truefalse')
+      for(const t of Object.keys(TYPE_LABEL)) expect(editorDisplayType(t)).toBe(t)
+      expect(editorDisplayType('unknown-future-type')).toBe('unknown-future-type')
+      const rawTypes=()=>state.paper!.sheets[0].questions.map(q=>q.type)
+      expect(rawTypes()).toEqual(['judge','truefalse','single'])
+      const before=JSON.stringify(state.paper)
+      const rows=wrapper.findAll('.v2-question-row')
+      expect(rows).toHaveLength(3)
+      expect(rows[0].text()).toContain(TYPE_SHORT.truefalse)
+      expect(rows[1].text()).toContain(TYPE_SHORT.truefalse)
+      expect(rows[2].text()).toContain(TYPE_SHORT.single)
+      expect(rows[0].text()).not.toContain('undefined')
+      expect(wrapper.get('.v2-main-panel header').text()).toContain(TYPE_SHORT.truefalse)
+      expect((wrapper.get('.v2-focused-card select[aria-label="\u4f5c\u7b54\u7c7b\u578b"]').element as HTMLSelectElement).selectedOptions[0].textContent).toBe(TYPE_LABEL.truefalse)
+      await wrapper.get('[aria-label="\u6574\u5377\u9884\u89c8"]').trigger('click')
+      const preview=wrapper.get('.paper-preview-page')
+      const tags=preview.findAll('.pv-tag').map(x=>x.text())
+      expect(tags).toEqual([TYPE_LABEL.truefalse,TYPE_LABEL.truefalse,TYPE_LABEL.single])
+      const cards=preview.findAll('.pv-q')
+      expect(cards[0].text()).toContain('\u2713')
+      expect(cards[0].text()).toContain('\u2717')
+      expect(cards[1].text()).toContain('\u2713')
+      expect(cards[1].text()).toContain('\u2717')
+      await preview.get('[aria-label="\u8fd4\u56de\u7f16\u8f91\u5668"]').trigger('click')
+      expect(rawTypes()).toEqual(['judge','truefalse','single'])
+      expect(JSON.stringify(state.paper)).toBe(before)
+      expect(published).toBeNull()
+    } finally {wrapper.unmount()}
+  })
+
   it('默认双栏、材料题组和共享正文，预览按需打开', async () => {
     state.mode='paper';state.view='list';state.pane='answer';resetFilters();setSearchScope('paper');
     const wrapper=mount(App,{attachTo:document.body})
